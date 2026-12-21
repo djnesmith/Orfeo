@@ -449,7 +449,7 @@ button, input, select, textarea {
 --text-chord-placeholder: #222235;  /* Keyboard.tsx — empty chord-bar "— — —" placeholder text */
 --key-white-bg: #e8e8e8;            /* Keyboard.tsx — white key default (unlit) fill */
 --key-white-border: #b0b0b0;        /* Keyboard.tsx — white key default (unlit) right border */
---key-label-dim: #888888;           /* Keyboard.tsx — note-name label on an unlit key */
+--key-label-dim: #5f5f5f;           /* Keyboard.tsx — note-name label on an unlit key (was #888: too faint on the white key, 5. 12. review) */
 --key-active-border: rgba(0,0,0,0.12); /* Keyboard.tsx — white key divider border between two lit neighbors */
 --key-black-active-border: rgba(0,0,0,0.18); /* Keyboard.tsx — black key border when lit */
 --key-note-name-color: rgba(255,255,255,0.88); /* Keyboard.tsx — black key note-name label text */
@@ -664,6 +664,7 @@ body {
 /* Electron window drag regions */
 .app-drag-region { -webkit-app-region: drag; }
 .app-no-drag     { -webkit-app-region: no-drag; }
+body[data-header-clicks] .app-drag-region { -webkit-app-region: no-drag; }   /* a list is open: holdWindowDrag, ContextMenu.tsx */
 /* Anything floating can end up over the top bar (a tall window on a short
    screen, or dragged up). Windows and Linux still treat the top bar beneath
    as "move the window", even under a popup, so clicks there get swallowed.
@@ -725,3 +726,17 @@ textarea:focus-visible,
 @keyframes orfeo-countin-pop { from { transform: scale(1.25); opacity: 0.2 } to { transform: scale(1); opacity: 0.85 } }
 .orfeo-countin-pop { animation: orfeo-countin-pop 0.15s ease-out }
 @media (prefers-reduced-motion: reduce) { .orfeo-countin-pop { animation: none } }
+/* practice mode: a key the song waits for, slowly coming and going (Keyboard.tsx WaitPulse) */
+@keyframes orfeo-wait-pulse { 0%, 100% { opacity: 0.25 } 50% { opacity: 0.9 } }
+.orfeo-wait-pulse { animation: orfeo-wait-pulse 1.2s ease-in-out infinite }
+@media (prefers-reduced-motion: reduce) { .orfeo-wait-pulse { animation: none; opacity: 0.7 } }
+/* practice mode: HOW IT WENT while there are words not read yet (PracticeTopBar) */
+@keyframes orfeo-soft-pulse { 0%, 100% { opacity: 1 } 50% { opacity: 0.35 } }
+.orfeo-soft-pulse { animation: orfeo-soft-pulse 2.4s ease-in-out infinite }
+@media (prefers-reduced-motion: reduce) { .orfeo-soft-pulse { animation: none } }
+/* the Library's folder box fades in over the piano roll (LibraryFolderBox) */
+@keyframes orfeo-folder-in { from { transform: translateX(-10px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes orfeo-folder-out { from { transform: none; opacity: 1 } to { transform: translateX(-10px); opacity: 0 } }
+.orfeo-folder-in { animation: orfeo-folder-in 0.18s ease-out }
+.orfeo-folder-out { animation: orfeo-folder-out 0.18s ease-in forwards }
+@media (prefers-reduced-motion: reduce) { .orfeo-folder-in, .orfeo-folder-out { animation: none } }

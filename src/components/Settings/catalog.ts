@@ -11,6 +11,7 @@ import type { SettingsGroupId } from '../../types'
 export interface GroupTab {
   name: string
   ids: SettingId[]
+  key?: string              // to open the window on this tab (openSettingsWindow(group, key))
   columns?: 2 | 3           // cards across (default 2); 3 = one row of equal-height cards
   wide?: SettingId[]        // full-width cards under the others
   stack?: SettingId[][]     // explicit columns, top to bottom; every column ends at the same line
@@ -18,21 +19,25 @@ export interface GroupTab {
 }
 // `stack`: explicit columns for an untabbed group (top to bottom); every column ends at the same line
 // `looseFirst`: with `stack`, the first column grows on its own when its card opens up
-export interface GroupInfo { id: SettingsGroupId; name: string; intro: string; manualUrl: string; tabs?: GroupTab[]; stack?: SettingId[][]; looseFirst?: boolean }
+// `wide`: full-width cards under the others (as on a tab)
+export interface GroupInfo { id: SettingsGroupId; name: string; intro: string; manualUrl: string; tabs?: GroupTab[]; stack?: SettingId[][]; looseFirst?: boolean; wide?: SettingId[] }
 
 export type SettingId =
   | 'soundEngine' | 'soundFonts' | 'autoLevel' | 'exportAudio'
   | 'showDemo' | 'chordTranscription' | 'openWith' | 'showLyrics' | 'tags' | 'practiceQueue'
-  | 'noteEditor' | 'unsavedWarning' | 'saveTrackChanges' | 'tapTempo' | 'tempoWarnings' | 'countIn' | 'skipEmptyBars' | 'handAssignment' | 'loopRegion' | 'focusMode'
-  | 'stepThrough' | 'chordPrompter' | 'closePanels' | 'handTags' | 'trackVu'
+  | 'noteEditor' | 'unsavedWarning' | 'saveTrackChanges' | 'tapTempo' | 'tempoWarnings' | 'countIn' | 'skipEmptyBars' | 'maxFingers' | 'loopRegion' | 'focusMode'
+  | 'scoreWriting' | 'scoreChords' | 'scoreTriplets' | 'scoreSwing' | 'scoreVoices' | 'scorePedal'
+  | 'practiceMode' | 'practiceSummary' | 'practicePlaybar' | 'practiceFingering' | 'scoreFingering' | 'fingerHints' | 'handsApart' | 'octaveIn' | 'handSize' | 'toPlayShows' | 'stepThrough' | 'chordPrompter' | 'closePanels' | 'handTags' | 'trackVu'
   | 'displaySystem' | 'accidentals' | 'chordTracking' | 'chordReading' | 'chordNaming'
   | 'keyRange' | 'portableKeyboards' | 'showOctaves' | 'showNoteNames' | 'reflectPianoRoll' | 'preciseScrubTime' | 'explorerPause' | 'mutedOnRoll' | 'tempoDisplay'
   | 'rollZoom' | 'barNumbers' | 'playbar' | 'visualEffects'
   | 'theme' | 'handColors' | 'appZoom' | 'fitToWindow' | 'tooltips' | 'tours' | 'supportNote' | 'starmap'
   | 'showLanguageSwitcher' | 'followSystemLanguage' | 'menuLanguages' | 'translations' | 'translationUpdates'
+  | 'helpTranslate' | 'joinCommunity'
   | 'midiKeyboards' | 'midiReconnect' | 'liveResponse' | 'latencyOffset' | 'gmOutput' | 'touchResponse' | 'duplicateFilter'
   | 'pedalsControls' | 'delayCheck' | 'midiTools'
-  | 'keyLights' | 'devKeyboard' | 'devKeyRange' | 'devKeyLights' | 'devExplorers' | 'devClosingWarning' | 'devQueue' | 'devLyrics' | 'devOpenWith' | 'devSupportNote' | 'devTranslations'
+  | 'resetSettings' | 'devReset' | 'devFreshWindow'
+  | 'keyLights' | 'devKeyboard' | 'devKeyRange' | 'devKeyLights' | 'devExplorers' | 'devClosingWarning' | 'devQueue' | 'devLyrics' | 'devOpenWith' | 'devSupportNote' | 'devTranslations' | 'devPracticeKeys' | 'devPianist' | 'devListen' | 'devPracticeHistory' | 'devScore' | 'devHands' | 'devShareHands' | 'devArranger' | 'devLessonArranger' | 'devMovedSongs' | 'devChoppedNotes'
 
 export interface SettingInfo {
   id: SettingId
@@ -56,9 +61,15 @@ export const GROUPS: GroupInfo[] = [
     stack: [['tags', 'practiceQueue', 'openWith', 'showDemo', 'chordTranscription', 'showLyrics']] },
   { id: 'playback-editing', name: t`Playback`, intro: t`Shape playback`, manualUrl: 'https://orfeo.cc/docs/playing-midi-files',
     stack: [['countIn', 'skipEmptyBars', 'tempoDisplay', 'focusMode', 'mutedOnRoll', 'loopRegion', 'tapTempo', 'preciseScrubTime', 'explorerPause', 'tempoWarnings']] },
-  { id: 'practice', name: t`Practice`, intro: t`Tools for practising`, manualUrl: 'https://orfeo.cc/docs/practicing-with-midi-files' },
+  { id: 'practice', name: t`Practice`, intro: t`Tools for practising`, manualUrl: 'https://orfeo.cc/docs/practicing-with-midi-files',
+    tabs: [
+      { key: 'practice-mode', name: t`Practice mode`, ids: ['practiceMode', 'practiceSummary', 'practicePlaybar', 'toPlayShows', 'handsApart', 'octaveIn'] },
+      { key: 'tools', name: t`Practice tools`, ids: ['stepThrough', 'chordPrompter', 'closePanels', 'handTags', 'maxFingers', 'reflectPianoRoll', 'starmap'] },
+      { key: 'score', name: t`Score`, ids: ['scoreWriting', 'scoreChords', 'scoreTriplets', 'scoreSwing', 'scoreVoices', 'scorePedal'] },
+      { key: 'fingering', name: t`Fingering`, ids: ['fingerHints', 'handSize', 'practiceFingering', 'scoreFingering'] },
+    ] },
   { id: 'editing', name: t`Editing`, intro: t`Edit your songs`, manualUrl: 'https://orfeo.cc/docs/editing-midi-files',
-    stack: [['handAssignment'], ['saveTrackChanges'], ['noteEditor'], ['trackVu', 'unsavedWarning']], looseFirst: true },
+    stack: [['saveTrackChanges'], ['noteEditor'], ['trackVu', 'unsavedWarning']], looseFirst: true },
   { id: 'notation', name: t`Chords & Notation`, intro: t`Read chords and notes`, manualUrl: 'https://orfeo.cc/docs/practicing-with-midi-files/how-orfeo-reads-chords' },
   { id: 'keyboard', name: t`Virtual Keyboard`, intro: t`Set up the keyboard`, manualUrl: 'https://orfeo.cc/docs/playing-midi-files/the-virtual-keyboard' },
   { id: 'piano-roll', name: t`Piano Roll`, intro: t`Tune the falling notes`, manualUrl: 'https://orfeo.cc/docs/playing-midi-files/the-piano-roll',
@@ -67,13 +78,18 @@ export const GROUPS: GroupInfo[] = [
     stack: [['handColors', 'tooltips', 'tours', 'appZoom', 'fitToWindow', 'theme']] },
   { id: 'language', name: t`Language`, intro: t`Choose your language`, manualUrl: 'https://orfeo.cc/docs/settings/language',
     stack: [['showLanguageSwitcher', 'followSystemLanguage', 'menuLanguages', 'translations', 'translationUpdates']] },
+  { id: 'community', name: t`Community`, intro: t`Help, share and join in`, manualUrl: 'https://orfeo.cc/docs',
+    stack: [['helpTranslate']], wide: ['joinCommunity'] },
+  { id: 'reset', name: t`Reset`, intro: t`Start over`, manualUrl: 'https://orfeo.cc/docs' },
   // Dev mode only (simAvailable) — its words are plain strings, kept out of the translations
   { id: 'devtools', name: 'Dev Tools', intro: 'Test tools, dev mode only', manualUrl: 'https://orfeo.cc/docs',
     // dev mode only: grouped so a test tool is found by what it tests
     tabs: [
-      { name: 'MIDI keyboards', ids: ['devKeyboard', 'devKeyRange', 'devKeyLights', 'devExplorers'] },
-      { name: 'Language', ids: ['devTranslations'] },
-      { name: 'Other', ids: ['devClosingWarning', 'devQueue', 'devLyrics', 'devOpenWith', 'devSupportNote'] },
+      { key: 'dev-keyboards', name: 'MIDI keyboards', ids: ['devKeyboard', 'devKeyRange', 'devKeyLights', 'devExplorers'] },
+      { key: 'dev-practice', name: 'Practice mode', ids: ['devPracticeKeys', 'devPianist', 'devListen', 'devPracticeHistory', 'devScore', 'devHands', 'devShareHands', 'devArranger', 'devLessonArranger', 'devQueue'] },
+      { key: 'dev-language', name: 'Language', ids: ['devTranslations'] },
+      { key: 'dev-start', name: 'Starting over', ids: ['devFreshWindow', 'devReset'] },
+      { key: 'dev-other', name: 'Other', ids: ['devClosingWarning', 'devLyrics', 'devMovedSongs', 'devOpenWith', 'devSupportNote', 'devChoppedNotes'] },
     ] },
 ]
 
@@ -123,9 +139,6 @@ export const SETTINGS: SettingInfo[] = [
   { id: 'skipEmptyBars', group: 'playback-editing', name: t`Skip empty bars at the start`, summary: t`Start every song where the music starts.`,
     description: t`Songs that begin with silent bars open with the music on bar 1: the piano roll, bar numbers, playback, loops and step-through all start there. Your files are never changed — switch it off to see a song exactly as written. Keep drum count-ins keeps one or two bars of plain drum clicks before the music. Switching this on switches off Chord Transcription, whose charts number the bars as the file has them.`,
     keywords: 'empty bars silence lead-in intro start trim count-in skip' },
-  { id: 'handAssignment', group: 'editing', name: t`Hand Assignment`, summary: t`On a single piano track, colours each note by the hand that plays it.`,
-    description: t`Turn on to colour each note by the hand that plays it. A piano written on two staves takes its hands straight from them. On a single piano track, Orfeo works out which hand plays each note: a guideline, not a verified transcript. Every other keyboard part, such as an organ, gets its own hands. For an exact split, use the MIDI Note Editor's hand tool to assign notes to the left and right hand yourself.`,
-    keywords: 'left right hand fingers split' },
   { id: 'unsavedWarning', group: 'editing', name: t`Warn about unsaved changes`, summary: t`Asks before changes to a song are lost.`,
     description: t`Asks before you close Orfeo or the Playback Editor, or open another song, with changes that aren't saved, such as tracks shown or hidden, keyboard lights, mute or the Mixer.\n\nSolo isn't included: it only lasts for the session.`,
     keywords: 'save close quit lose lost changes popup reminder' },
@@ -142,6 +155,62 @@ export const SETTINGS: SettingInfo[] = [
     description: t`Adds a Focus on/off switch to the Tracks panel and the Mixer Console.\n**Focus on:** you hear the keys (pianos, organs, accordions), bass and drums, and only the keys stay on the piano roll and keyboard.\n**Focus off:** every track comes back exactly as it was.`,
     keywords: 'focus mute tracks keys bass drums' },
   // ── Practice
+  { id: 'practiceMode', group: 'practice', name: t`Practice mode`, summary: t`Practise a song's piano part with your USB keyboard.`,
+    description: t`Turn on to practise the piano part of a song with your USB keyboard, on a screen with nothing else in the way. Open it from the practice icon in the Tracks panel.
+Speed up, in practice mode under Mode, makes the song faster each time you play it cleanly: nothing missed, at most one stray key, and the song kept waiting no more than a moment. Switched off, you're back at the speed you had.`,
+    keywords: 'practice practise lesson learn keyboard piano wait play along performance spotlight speed up' },
+  { id: 'practiceSummary', group: 'practice', name: t`Session overview`, summary: t`A few words on how it went, after playing in practice mode.`,
+    description: t`Turn on to see how it went, and what to do next, each time you stop in practice mode. Your numbers are kept either way, for Review and Progress.`,
+    keywords: 'practice summary how it went report feedback progress numbers csv' },
+  // ── Practice mode's score
+  { id: 'scoreWriting', group: 'practice', name: t`How it's written`, summary: t`Every note as written, or rounded to read easily.`,
+    description: t`As written puts every note where it falls, to the sixteenth, with triplets where the music moves in three. Simplified rounds the timing to eighths, easier to read for a song played in by hand. Orfeo chooses picks one for each song.`,
+    keywords: 'score notation written simplified rounded timing quantize sixteenth eighth' },
+  { id: 'scoreChords', group: 'practice', name: t`Chord names`, summary: t`The chords above the treble staff.`,
+    description: t`Shows the chord names on one line above the treble staff. Main chords leaves out the passing ones; when names would crowd, the shorter ones off the beat always give way to the main harmony.`,
+    keywords: 'score chords chord names symbols harmony lead sheet' },
+  { id: 'scoreTriplets', group: 'practice', name: t`Triplets`, summary: t`Notes falling in three written as triplets.`,
+    description: t`Turn on to write a beat whose notes fall in three as a triplet. Off, they're rounded to the nearest sixteenth or eighth.`,
+    keywords: 'score triplets three tuplet' },
+  { id: 'scoreSwing', group: 'practice', name: t`Swing written straight`, summary: t`Swung eighths written as plain eighths.`,
+    description: t`Turn on to write a swung song in plain eighths, the way it's usually printed, with a note above the music. Off, the long-short eighths are written as they're played.`,
+    keywords: 'score swing jazz straight eighths shuffle' },
+  { id: 'scoreVoices', group: 'practice', name: t`Held notes as a second voice`, summary: t`A note held under moving ones gets its own stems.`,
+    description: t`Turn on to write a note held under moving notes above it as a second voice, stems down. Off, every hand is one line of chords.`,
+    keywords: 'score voices voice held notes stems polyphony' },
+  { id: 'scorePedal', group: 'practice', name: t`Pedal marks`, summary: t`The sustain pedal under the bass staff.`,
+    description: t`Turn on to show the sustain pedal from the song under the bass staff: Ped. where it starts, a notch at each change.`,
+    keywords: 'score pedal sustain ped damper' },
+  { id: 'practicePlaybar', group: 'practice', name: t`Playbar in practice mode`, summary: t`The line where notes meet the keys, in the piano roll view.`,
+    description: t`Turn on to show the playbar in practice mode's piano roll view. Off, the notes fall straight onto the keyboard and the piano roll gets more room. Split never shows it.`,
+    keywords: 'practice playbar hit line falling notes keyboard' },
+  { id: 'toPlayShows', group: 'practice', name: t`To play`, summary: t`The chord to play next: the song's chords, or every note.`,
+    description: t`What TO PLAY shows in practice mode. Chords: the song's chord where your next notes are, as the chord display reads it, steady even in fast passages. Every note: the exact notes of your part, a chord's name or a single note's, changing with every note. Right-click the chord in practice mode to see the chord you play instead, or to show its inversions on the keyboard.`,
+    keywords: 'practice to play chord next notes footer' },
+  { id: 'handsApart', group: 'practice', name: t`Hands apart`, summary: t`In a piano part Orfeo arranged, the hands never bump into each other.`,
+    description: t`Turn on to keep your hands out of each other's way in a piano part Orfeo arranged. Where they would meet on the same keys, one of them plays an octave away.
+Only while you practise: the song itself, its other versions and anything you save stay as they are. The same switch is in practice mode, under Hands.`,
+    keywords: 'practice hands apart meet same key octave overlap collide easier rebuilt' },
+  { id: 'octaveIn', group: 'practice', name: t`Notes beyond your keyboard`, summary: t`Play them an octave in, where your keys reach.`,
+    description: t`Turn on to play the notes your keyboard doesn't have an octave higher or lower, where your keys reach.
+The falling notes, the sound and the lit keys move with them, and the waiting waits for them there; only while you practise, the song itself never changes. Off: Orfeo doesn't wait for notes beyond your keyboard. Practice mode says how many there are, under Hands, with the same switch.`,
+    keywords: 'practice keyboard short range keys octave beyond reach low high 61 49 37 25' },
+  { id: 'fingerHints', group: 'practice', name: t`Suggested fingering`, summary: t`Finger numbers worked out by Orfeo where you haven't set your own.`,
+    description: t`Turn on to have Orfeo suggest a finger for every note you haven't fingered yourself, from the rules piano teachers use (stay in position, the thumb under in scales, the usual chord shapes, the thumb off black keys). 1 is the thumb and 5 the little finger, in both hands.
+It's only a suggestion: it can't know your hand or how the music is phrased, and it may not be the best technique for every passage. A teacher's fingering is better; your own numbers always win. Suggestions show hollow on the keyboard and grey on the score, and aren't saved with the song.`,
+    keywords: 'practice fingering suggested suggest automatic fingers numbers thumb help' },
+  { id: 'maxFingers', group: 'practice', name: t`Max fingers`, summary: t`How many notes of a wide chord each hand takes.`,
+    description: t`How many notes of a wide chord each hand takes when Orfeo works out the hands, before the rest goes to the other hand. The left hand counts from the bottom of the chord, the right from the top.`,
+    keywords: 'left right hand fingers split chord max hand assignment colours' },
+  { id: 'handSize', group: 'practice', name: t`Hand size`, summary: t`How far your hand reaches, for suggested fingering.`,
+    description: t`How far your hand stretches from thumb to little finger. Small: up to a 7th comfortably, an octave at most. Medium: an octave, a 9th at most. Large: a 9th, a 10th at most. Chords wider than your hand get no suggestion.`,
+    keywords: 'hand size span stretch small medium large fingering' },
+  { id: 'practiceFingering', group: 'practice', name: t`Finger numbers on the keyboard`, summary: t`Your finger number on each key as you play it.`,
+    description: t`Turn on to show your fingering on the keyboard in practice mode: a number in a circle at the top of each key the part plays, 1 the thumb (while the song waits, on the keys it waits for). You set it in the Note Editor: select notes and press 1 to 5 (0 clears), or right-click. With Suggested fingering on, Orfeo's suggestions show hollow where you haven't set your own. The same switch is in practice mode, under View: Show on keyboard.`,
+    keywords: 'practice fingering fingers numbers thumb keyboard keys' },
+  { id: 'scoreFingering', group: 'practice', name: t`Finger numbers on the score`, summary: t`Your finger numbers above and below the notes.`,
+    description: t`Turn on to show your fingering on the score: above the right hand's notes, below the left's. You set it in the Note Editor: select notes and press 1 to 5 (0 clears), or right-click. The same switch is in practice mode, under View: Show on notation.`,
+    keywords: 'score fingering fingers numbers' },
   { id: 'stepThrough', group: 'practice', name: t`Step Through`, summary: t`Step through a song note by note with\n==←== and ==→==.`,
     description: t`Each press of ← or → (or the arrows in the keyboard bar) steps back or forward to the next note or chord, plays it, lights it and moves the playhead there. Shift jumps a whole bar.`,
     keywords: 'step through arrows next previous note chord solo transcribe learn slow' },
@@ -231,8 +300,8 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
   { id: 'tooltips', group: 'appearance', name: t`Tooltips`, summary: t`Hints that pop up when you point at a control.`,
     description: t`The hints that pop up when you point at a button, knob or icon. Turn them off once you know your way around.\nA knob still shows its value while you turn it.`,
     keywords: 'tooltips hints help hover popup tips' },
-  { id: 'tours', group: 'appearance', name: t`Onboarding tours`, summary: t`Two short tours of Orfeo, to show again any time.`,
-    description: t`Two short tours point out where things are. First launch: your songs, opening a song, the right-click menu, the sound and your keyboard.\nFirst song: the tracks, tempo and metronome, looping, chords, the Explorers and Orfeo's tools. Each shows once on a new install; show either one again here.`,
+  { id: 'tours', group: 'appearance', name: t`Onboarding tours`, summary: t`Short tours of Orfeo and of practice mode, to show again any time.`,
+    description: t`Short tours point out where things are. First launch: your songs, opening a song, the right-click menu, the sound and your keyboard.\nFirst song: the tracks, tempo and metronome, looping, chords, the Explorers and Orfeo's tools. Each shows once on a new install.\nPractice mode: its screen, stop by stop, the first time you open it. Show any of them again here.`,
     keywords: 'tour tours walkthrough onboarding guide introduction help first start getting started tips' },
   { id: 'supportNote', group: 'appearance', name: t`Enjoying Orfeo?`, summary: t`A small note now and then with ways to support Orfeo.`,
     description: t`Every fifth time you open Orfeo, a small note in the corner offers ways to help it grow, such as a review. Turn it off and it never appears.`,
@@ -272,7 +341,7 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
     description: t`Clear stuck notes lets go of every key and pedal. Reset MIDI input also reconnects every keyboard. Reset settings puts everything on this page back to how it started.`,
     keywords: 'stuck hanging notes reset panic all notes off reconnect defaults' },
   { id: 'keyLights', group: 'midi', name: t`Key lights`, summary: t`Light the song's notes on a keyboard with lighted keys.`,
-    description: t`Some keyboards, like many Yamaha, Casio and Akai models, PartyKeys and The ONE Smart Piano, have keys that light up. If you have one, turn this on to light the song's notes on it while a song plays, as the on-screen keyboard does: shown tracks only, never the keys you press yourself.`,
+    description: t`Some keyboards, like many Yamaha, Casio and Akai models, PartyKeys and The ONE Smart Piano, have keys that light up. If you have one, turn this on to light the song's notes on it while a song plays, as the on-screen keyboard does: shown tracks only, never the keys you press yourself. In practice mode it lights only the notes you play, a moment before each one, and while the song waits for you, the keys it waits for until you play them.`,
     keywords: 'key lights led lighted keys light guide yamaha ez casio partykeys ipiano one smart piano led plus vangoa led strip akai channel roli lumi illuminated' },
 
   // ── Language
@@ -292,6 +361,14 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
     description: t`Choose when new translations reach you: as soon as they are made, or with the next version of Orfeo.`,
     keywords: 'language languages translate translation translations weblate update download wait new version' },
 
+  // ── Community
+  { id: 'helpTranslate', group: 'community', name: t`Help translate`, summary: t`Put Orfeo in your language, or improve it.`,
+    description: t`Orfeo is translated by the people who use it, on Weblate, a free website: pick your language, read a text in English and type it in yours. No installing, no programming. What you translate reaches everyone who uses Orfeo in that language.`,
+    keywords: 'weblate translation language volunteer' },
+  { id: 'joinCommunity', group: 'community', name: t`Join the community`, summary: t`Talk to other players, follow the work, read the manual.`,
+    description: t`Ask, show what you play, report what doesn't work, or just look around.`,
+    keywords: 'reddit github forum help manual docs community' },
+
   // ── Dev Tools (dev mode only): plain strings, kept out of the translations
   { id: 'devKeyboard', group: 'devtools', name: 'Simulated keyboards', summary: 'Plug in a pretend keyboard and play it.',
     description: 'Plug a simulated USB keyboard in and out, and play chords, runs, pedals, wheels and the awkward cases (a double key, unplugging mid-note) through the same path as a real one.',
@@ -299,6 +376,33 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
   { id: 'devKeyLights', group: 'devtools', name: 'Key lights', summary: 'Light the keys of a simulated keyboard.',
     description: 'Plug in a simulated keyboard, PartyKeys included, choose how its lights are driven, light a chord or the Try it scale, and see the last messages Orfeo sent it. Session only, nothing saved.',
     keywords: 'dev test key lights led partykeys sysex lighted keyboard' },
+  { id: 'devPracticeKeys', group: 'devtools', name: 'Play without a keyboard', summary: 'Clicks and computer keys play in practice mode.',
+    description: 'In practice mode, clicking the on-screen keys or the computer keyboard plays the simulated keyboard, so Orfeo hears it as your playing. Session only, nothing saved.',
+    keywords: 'dev test practice play computer keys click qwerty' },
+  { id: 'devPianist', group: 'devtools', name: 'Virtual pianist', summary: 'Plays your part in practice mode, well or badly.',
+    description: 'Plays your part on the simulated keyboard while practice mode plays: spot on, early, late, wrong or missed notes, hesitating, rolled chords or the right hand only. Session only, nothing saved.',
+    keywords: 'dev test practice pianist virtual play part' },
+  { id: 'devLessonArranger', group: 'devtools', name: 'Lesson arranger cases', summary: 'Open the Lesson arranger, with a pretend fault.',
+    description: 'Opens the Lesson arranger on the open song. A pretend fault (doubled notes, hands no one can play, a Guitar Pro file) shows what the arranger says and offers for it. Also: pretend step 3 was heard to the end, start it over, show the first-lesson notice again. Session only, nothing saved.',
+    keywords: 'dev test lesson arranger prepare hands piano part' },
+  { id: 'devListen', group: 'devtools', name: 'Orfeo listens', summary: 'Show what Orfeo heard in practice mode.',
+    description: 'A panel in practice mode lists right, missed and extra notes live, per hand, and how early or late, to check what Orfeo heard against what was played. Session only, nothing saved.',
+    keywords: 'dev test practice listen match right missed extra' },
+  { id: 'devPracticeHistory', group: 'devtools', name: 'Session panel', summary: 'The words after playing, and the practice numbers kept per song.',
+    description: 'Shows the words for made-up takes without playing, the numbers kept for the open song, and forgets them. Saves nothing new.',
+    keywords: 'dev test practice summary history words csv forget' },
+  { id: 'devScore', group: 'devtools', name: 'The score', summary: 'How the practice score reads the song.',
+    description: 'Shows how the score in practice mode was written from the song (grid, key, simplified or not) and switches between score and piano roll and the ways of writing it. Saves nothing.',
+    keywords: 'dev test practice score notation staff sheet music vexflow' },
+  { id: 'devHands', group: 'devtools', name: 'Hand reading', summary: 'The trained hand model, always on; compared with the old engine on the open song.',
+    description: "Switch which reads the hands of a piano part Orfeo has to guess: the trained hand model (on by default in test builds) or today's engine, and compare the two on the open song: notes moved to the other hand, notes each is sure of, time taken. Session only, nothing saved.",
+    keywords: 'dev test hands hand model neural network engine left right split confidence sure' },
+  { id: 'devShareHands', group: 'devtools', name: 'Save hands from the Library', summary: 'One file with the piano notes and hands of every song whose hands are known.',
+    description: 'Goes through the Library and saves one file: the piano notes of each song that comes as two hands, the hand of each note, and the file name. Players do not see this in 2.0 (20. 12.); a version that sends the hands by itself is planned for later.',
+    keywords: 'dev share hands data improve hand reading model left right export' },
+  { id: 'devArranger', group: 'devtools', name: 'The arranger', summary: "Rebuild the open song's piano part, easier to play or with the tune on top.",
+    description: "Rebuilds the open song's piano part, easier to play (no doubled notes, no stretch past an octave, three keys at once per hand at most) or with the song's tune on top of the right hand. A song with no piano is built from the band. Opens the result in place of the song, not saved. Back reopens the file.",
+    keywords: 'dev test arranger arrange rebuild easier simplify merge band tracks two hands melody tune vocal bass chords strum lesson' },
   { id: 'devTranslations', group: 'devtools', name: 'Translations', summary: 'Fake Weblate numbers, offline and new words.',
     description: 'Pretend a language is at any percentage, that Weblate cannot be reached, or that it has newer words, then check again to see Settings > Language and the menu react. While any are on, downloads go to a temporary folder. Session only, nothing saved.',
     keywords: 'dev test translations language weblate percent offline download pseudo' },
@@ -317,12 +421,29 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
   { id: 'devLyrics', group: 'devtools', name: 'Lyrics marks', summary: 'Check the Library for lyrics again.',
     description: 'Forgets which songs carry lyrics and checks the whole Library again from scratch, with a count of what was found.',
     keywords: 'dev test lyrics karaoke check library' },
+  { id: 'devMovedSongs', group: 'devtools', name: 'Moved songs', summary: 'Find songs moved outside Orfeo, without changing anything.',
+    description: 'Lists the songs with tags, a queue place, a star or the hidden mark that are gone from their place, and where in the Library each one went. Changes nothing: Orfeo moves the marks by itself a few seconds after the Library loads.',
+    keywords: 'dev test moved renamed explorer tags queue follow relink' },
   { id: 'devOpenWith', group: 'devtools', name: 'Double click', summary: 'Open a song as the system would.',
     description: 'Opens a song exactly as a double click on a MIDI file in the system would, through the same path.',
     keywords: 'dev test open with double click file association' },
   { id: 'devSupportNote', group: 'devtools', name: 'Support note', summary: 'Show the note and the new-version dot.',
     description: 'Shows the small note that offers ways to support Orfeo, in its usual and Microsoft Store forms, and the dot on the update button.',
     keywords: 'dev test support note store update dot' },
+  { id: 'devChoppedNotes', group: 'devtools', name: 'Chopped notes', summary: 'Chop long notes into short ones, to try joining them.',
+    description: 'In the open Note Editor, chops every long note into sixteenths (to try Join notes) or into very short ones (to try the Lesson arranger), as a damaged file would arrive. One undo step; nothing is saved unless you press Save.',
+    keywords: 'dev test chop join merge split notes editor' },
+  { id: 'devFreshWindow', group: 'devtools', name: 'Start fresh', summary: 'Orfeo starts again like a new install.',
+    description: 'Closes this window and starts Orfeo with its own empty memory, made new each time: pick a Library, the first read, the first-start tours. Your everyday memory is never touched.',
+    keywords: 'dev test fresh install new install first start onboarding clean profile window' },
+  { id: 'devReset', group: 'devtools', name: 'Reset Library', summary: 'Forget the Library and what is tied to it, part by part.',
+    description: 'Only in a fresh Orfeo (Start fresh). Forgets the Library folder and its readings, tags and favourites, the playlist, tapped tempos and practice history, the parts you tick, after asking. Song files are never touched; a copy goes to Reset backups first.',
+    keywords: 'dev test reset library forget tags favourites playlist tempos practice history wipe clear' },
+  // ── Reset
+  { id: 'resetSettings', group: 'reset', name: t`Reset settings`, summary: t`Every option back to how Orfeo starts.`,
+    description: t`Puts every option back to how Orfeo starts, and the first-start tours show again.
+Your Library, tags, favourites, tapped tempos, playlist and practice history stay. Turn on Forget my keyboards too to have Orfeo meet your keyboards anew.`,
+    keywords: 'reset restore defaults default factory settings start over clear preferences options' },
 ]
 
 export const SETTING_BY_ID = Object.fromEntries(SETTINGS.map(s => [s.id, s])) as Record<SettingId, SettingInfo>
@@ -334,13 +455,15 @@ export const QUICK_LAYOUT: Record<SettingsGroupId, QuickItem[]> = {
   'audio': ['soundEngine'],
   'midi-files-library': ['showDemo'],
   'playback-editing': ['focusMode', 'tapTempo', 'skipEmptyBars'],
-  'practice': ['stepThrough', 'chordPrompter'],
-  'editing': ['handAssignment'],
-  'notation': ['displaySystem', 'accidentals', 'chordTracking'],
+  'practice': ['practiceMode', 'stepThrough', 'chordPrompter'],
+  'editing': [],
+  'notation': ['displaySystem', 'accidentals'],
   'keyboard': ['keyRange', 'showOctaves', 'showNoteNames'],
   'piano-roll': ['rollZoom', 'barNumbers', 'playbar'],
   'appearance': ['appZoom', 'tooltips'],
   'language': [],
+  'community': [],
+  'reset': [],
   // Settings window only for now
   'midi': [],
   'devtools': [],

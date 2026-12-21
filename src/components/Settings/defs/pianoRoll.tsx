@@ -3,9 +3,12 @@ import { ZoomIn, Grid3x3, Minus, Sparkles, ToggleLeft, ToggleRight, Undo2 } from
 import { useStore } from '../../../store'
 import type { HitEffectPattern } from '../../../types'
 import Tooltip from '../../Tooltip'
-import { Switch, RollZoomStepper, GlanceLine, SubLabel, HelpText, HitEffectColorSwatch, SettingsDropdown } from '../controls'
+import { Switch, OptionBtn, RollZoomStepper, GlanceLine, SubLabel, HelpText, HitEffectColorSwatch, SettingsDropdown } from '../controls'
 import type { SettingDef } from '../types'
 import { t } from '../../../utils/i18n'
+import { NES } from '../../../utils/noteEditorState'
+import { cmdChopNotes } from '../../../utils/joinNotes'
+import { devBox, devHead } from './practice'
 
 export const HIT_EFFECT_DESCRIPTIONS: Record<HitEffectPattern, string> = {
   glowBloom: t`Soft radial glow that blooms outward and fades.`,
@@ -121,6 +124,46 @@ function VisualEffectsExtra() {
       </div>
       <HelpText>{t`Lower values make more of the effect glow; higher values only bloom the brightest parts.`}</HelpText>
     </>
+  )
+}
+
+// ── Dev Tools: chop long notes into sixteenths, to try Join notes ─────────────
+export function ChoppedNotesPanel() {
+  const active = useStore(s => s.noteEditorActive)
+  const ready = active && NES.editMidi !== null
+  const chop = (fast: boolean) => {
+    const editMidi = NES.editMidi
+    if (!useStore.getState().noteEditorActive || !editMidi) return
+    const st = useStore.getState()
+    const solo = st.noteEditorSoloTrackIndex
+    const drums = new Set(st.tracks.filter(t => t.isDrum).map(t => t.index))
+    const tracks = editMidi.tracks.filter(t => {
+      const idx = (t as any).index
+      if (solo !== null) return idx === solo
+      return !drums.has(idx) && (t as any).channel !== 9
+    })
+    // fast: short enough (under 80 ms) that no hand could repeat them, what the Lesson arranger looks for
+    const ppq = editMidi.header.ppq
+    let piece = ppq / 4
+    if (fast) while (piece > 2 && editMidi.header.ticksToSeconds(piece) > 0.08) piece /= 2
+    const cmd = cmdChopNotes(tracks, ppq, piece)
+    if (!cmd) return
+    cmd.apply()
+    NES.history.push(cmd)
+    NES.syncEditedNotes()
+    NES.dirty = true
+    NES.needsFlatRebuild = true
+    NES.onHistoryChange?.()
+  }
+  return (
+    <div style={devBox}>
+      <div style={devHead}>Chopped notes · test builds only</div>
+      <div>In the open Note Editor, chops every long note into short ones, as a damaged file would arrive. Sixteenths: to try Join notes. Very short: faster than a hand can repeat a key, so after Save the Lesson arranger finds them and offers to join them. One undo step; nothing is saved unless you press Save.</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+        <OptionBtn active={false} onClick={() => chop(false)}>{ready ? 'Chop into sixteenths' : 'Open the Note Editor first'}</OptionBtn>
+        {ready && <OptionBtn active={false} onClick={() => chop(true)}>Chop very short</OptionBtn>}
+      </div>
+    </div>
   )
 }
 

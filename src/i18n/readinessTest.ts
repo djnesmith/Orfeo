@@ -70,6 +70,7 @@ export function runReadinessTest(): number {
   check(by('de').status.kind === 'upToDate' && by('de').tickable && by('de').ready, 'equal lastChange is upToDate')
   check(by('it').status.kind === 'newTranslations', 'newer live is newTranslations')
   const es = by('es').status
+  check(by('es').missing === 52, 'missing: the texts still to translate')
   check(es.kind === 'newWords' && es.count === 52 && by('es').ready && by('es').tickable, 'newWords 52, still ready and tickable')
   const fr = by('fr')
   check(fr.status.kind === 'needs' && fr.status.percent === 38 && !fr.tickable && !fr.ready, 'needs 38, not tickable')
@@ -77,6 +78,19 @@ export function runReadinessTest(): number {
   check(pt.ready && !pt.tickable && pt.status.kind === 'arriving' && pt.status.when === 'nextStart', 'no words yet: arriving nextStart')
   check(buildRows(s, have, 'wait').find(r => r.code === 'pt')!.status.kind === 'arriving' &&
     (buildRows(s, have, 'wait').find(r => r.code === 'pt')!.status as { when: string }).when === 'nextVersion', 'wait: nextVersion')
+
+  // "Update available" only when translators did something, not when Orfeo added English texts
+  const status = (total: number, translated: number, date: string, had?: { total: number; translated: number }, more: Partial<LangStats> = {}) =>
+    buildRows(src([{ ...live('it', total, translated, date), ...more }]), { it: T1 }, 'download', { it: had })[0].status.kind
+  const had = { total: 100, translated: 98 }
+  check(status(106, 98, T2, had) === 'upToDate', 'six English texts added, nothing translated: up to date')
+  check(status(100, 97, T2, had) === 'upToDate', 'an English text reworded, its translation gone: up to date')
+  check(status(106, 99, T2, had) === 'newTranslations', 'English added and one text translated: update')
+  check(status(100, 98, T2, had) === 'newTranslations', 'same numbers, newer date: a corrected wording, update')
+  check(status(106, 99, T1, had) === 'upToDate', 'no newer date: up to date')
+  check(status(106, 98, T2) === 'newTranslations', 'numbers of an old download not known: by the date, as before')
+  check(status(106, 98, T2, had, { pretendNewer: true }) === 'newTranslations', 'Dev Tools: pretend newer always shows')
+  check(languagesToDownload(src([live('it', 106, 98, T2)]), { it: T1 }, ['it']).join() === 'it', 'downloads still go by the date')
 
   // fallbacks when live is missing
   const rr = buildRows(src(null, snapDe, { fr: { percent: 42, total: 100, translated: 42, readySince: null, lastChange: T1 } }), {}, 'download')

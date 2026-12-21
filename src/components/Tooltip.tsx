@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect, useLayoutEffect, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore } from '../store'
+import { tooltipParagraphs } from '../utils/tooltipText'
 
 // ── Tooltip — dark background, amber border, amber title row + a muted
 // description row underneath. Built for the Console Mixer (knobs, icons,
@@ -72,10 +73,32 @@ export function TooltipBox({ anchorRect, content, visible, placement = 'top', on
   muted?: boolean
 }) {
   const boxRef = useRef<HTMLDivElement>(null)
+  const textRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
 
   useLayoutEffect(() => {
     if (!visible || !anchorRect || !content || !boxRef.current) { setPos(null); return }
+    // the box as wide as its longest line: evenly broken lines (below) leave
+    // empty room on the right otherwise
+    const el = boxRef.current
+    el.style.width = ''
+    const text = textRef.current
+    if (text) {
+      // the words themselves, not their boxes (those are as wide as they may be)
+      const range = document.createRange()
+      const ends: number[] = []
+      const walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT)
+      while (walk.nextNode()) {
+        range.selectNodeContents(walk.currentNode)
+        for (const r of range.getClientRects()) ends.push(r.right)
+      }
+      const zoom = el.getBoundingClientRect().width / el.offsetWidth || 1
+      const right = Math.max(...ends) - text.getBoundingClientRect().left
+      const title = el.firstElementChild as HTMLElement
+      const need = Math.ceil(Math.max(right / zoom, title === text ? 0 : title.scrollWidth)) + 1
+      const chrome = el.offsetWidth - text.offsetWidth
+      if (ends.length && need + chrome < el.offsetWidth) el.style.width = `${need + chrome}px`
+    }
     const w = boxRef.current.offsetWidth
     const h = boxRef.current.offsetHeight
     let { top, left } = naiveRect(anchorRect, placement, w, h)
@@ -126,7 +149,7 @@ export function TooltipBox({ anchorRect, content, visible, placement = 'top', on
       className="orfeo-modal-glow"
     >
       {oneLine ? (
-        <div style={{ fontSize: 10, fontFamily: 'var(--font-ui)', fontWeight: 400, lineHeight: 1.4, color: muted ? 'var(--text-muted)' : 'var(--text-default)', whiteSpace: 'pre-line' }}>
+        <div ref={textRef} style={{ fontSize: 10, textWrap: 'balance', fontFamily: 'var(--font-ui)', fontWeight: 400, lineHeight: 1.4, color: muted ? 'var(--text-muted)' : 'var(--text-default)', whiteSpace: 'pre-line' }}>
           {content.title}
           {content.description && <>{' '}{content.description}</>}
         </div>
@@ -134,18 +157,18 @@ export function TooltipBox({ anchorRect, content, visible, placement = 'top', on
         <>
           <div style={{
             fontSize: 9, fontFamily: 'var(--font-ui)', fontWeight: 700,
-            textTransform: 'uppercase', letterSpacing: '0.08em',
+            textTransform: 'uppercase', letterSpacing: '0.08em', alignSelf: 'flex-start',
             color: 'var(--text-amber)', whiteSpace: 'nowrap',
           }}>
             {content.title}
             {content.titleValue && <span style={{ textTransform: 'none', letterSpacing: '0.02em' }}>{content.titleValue}</span>}
           </div>
           {(content.body ?? content.description) && (
-            <div style={{
+            <div ref={textRef} style={{
               fontSize: 10, fontFamily: 'var(--font-ui)', lineHeight: 1.4,
-              color: 'var(--text-muted)', whiteSpace: 'pre-line',
+              color: 'var(--text-muted)', whiteSpace: 'pre-line', textWrap: 'balance',
             }}>
-              {content.body ?? content.description}
+              {content.body ?? tooltipParagraphs(content.description!).map((p, i) => <div key={i}>{p}</div>)}
             </div>
           )}
         </>
@@ -239,9 +262,11 @@ export default function Tooltip({ title, titleValue, description, body, placemen
   const ref = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState(false)
   useHoverGuard(ref, hover, setHover)
+  useNameFromTitle(ref, title)
   return (
     <div
       ref={ref}
+      data-tip-root=""
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       style={{ display: 'inline-flex', ...wrapperStyle }}
@@ -257,6 +282,24 @@ export default function Tooltip({ title, titleValue, description, body, placemen
       />
     </div>
   )
+}
+
+// An icon-only button inside a Tooltip takes the tooltip's title as its name,
+// so a screen reader says "Go to start" instead of "button" (5. 12. review:
+// 24 buttons had no name). Only buttons with no words and no name of their
+// own, and only this tooltip's (not one inside a nested tooltip).
+function useNameFromTitle(ref: RefObject<HTMLElement | null>, title: string) {
+  useEffect(() => {
+    const root = ref.current
+    if (!root || !title) return
+    root.querySelectorAll<HTMLElement>('button, [role=button]').forEach(el => {
+      if (el.parentElement?.closest('[data-tip-root]') !== root) return
+      const ours = el.hasAttribute('data-tip-name')
+      if (!ours && (el.hasAttribute('aria-label') || el.textContent?.trim())) return
+      el.setAttribute('aria-label', title)
+      el.setAttribute('data-tip-name', '')
+    })
+  }, [ref, title])
 }
 
 // ── useTooltip — same behavior as <Tooltip>, but with no wrapper element at

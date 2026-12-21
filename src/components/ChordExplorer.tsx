@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, type CSSProperties } from 'react'
+import { useLayoutEffect, useState, useEffect, useCallback, useMemo, useRef, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { Search, Hand, RotateCcw, Square, ArrowUpRight, ChevronLeft, ChevronRight, ToggleLeft, ToggleRight } from 'lucide-react'
 import Fuse from 'fuse.js'
@@ -10,10 +10,12 @@ import type { NoteNaming } from '../types'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import SpeedControl from './SpeedControl'
 import OrfeoMark from './OrfeoMark'
+import { DragGrip } from './DragGrip'
 import Tooltip from './Tooltip'
 import { getPianoRollCenterX, getKeyboardHeaderTop } from '../utils/modalAnchors'
 import { useKeepBottomOnScreen } from '../hooks/useKeepBottomOnScreen'
 import { useClampPositionOnZoom } from '../hooks/useClampPositionOnZoom'
+import { useExplorerScale, ExplorerResizeCorner } from '../hooks/useExplorerScale'
 import { modalCloseButtonStyle, modalCloseButtonHoverColor, modalCloseButtonIdleColor } from '../utils/modalCloseButtonStyle'
 import { buildChordMidi, formatChordSuffix, formatInversionDisplay, ordinalSuffix, localizeChord } from '../utils/chordDetection'
 import { usePlayedNotes } from '../hooks/usePlayedNotes'
@@ -122,6 +124,15 @@ export default function ChordExplorer() {
   useKeepBottomOnScreen(panelRef, setPos, chordExplorerOpen && !chordExplorerMinimized, 44)
   useFocusTrap(panelRef, chordExplorerOpen && !chordExplorerMinimized)
   useClampPositionOnZoom(pos, setPos, panelRef)
+  // ── Size: shrinks (to 85 % at most) to clear the chord display; the corner
+  // sets it by hand (hooks/useExplorerScale.tsx, shared with the Scales Explorer)
+  const size = useExplorerScale('chord', panelRef, chordExplorerOpen && !chordExplorerMinimized, 44)
+  const needsFitRef = useRef(false)
+  useLayoutEffect(() => {
+    if (!needsFitRef.current || !chordExplorerOpen || !panelRef.current) return
+    needsFitRef.current = false
+    size.fit()
+  })
   const [selectedRoot, setSelectedRoot] = useState(0)
   const [tier, setTier] = useState<'common' | 'extended' | 'power'>('common')
   const [selectedPowerRoot, setSelectedPowerRoot] = useState<number | null>(null)
@@ -213,6 +224,7 @@ export default function ChordExplorer() {
       setDropdownRect(null)
       setSelectedPowerRoot(null)
       setRiteOpen(false)
+      needsFitRef.current = true
     } else {
       stopProgression()
     }
@@ -699,17 +711,23 @@ export default function ChordExplorer() {
   const activeProg = selectedProg !== null ? ALL_PROGRESSIONS[selectedProg] : null
 
   return (
-    <div ref={panelRef} role="dialog" aria-modal="true" aria-label={t`Chords Explorer`} className="orfeo-modal-glow app-no-drag" style={{
+    // The outer box is placed on screen; the inner one is drawn at the
+    // designed size and zoomed down as one piece (85–100 %), the corner on top.
+    <div ref={panelRef} role="dialog" aria-modal="true" aria-label={t`Chords Explorer`} className="app-no-drag" style={{
       position: 'fixed',
       left: pos.x,
       top: pos.y,
+      zIndex: 401,
+      display: chordExplorerMinimized ? 'none' : 'block',
+    }}>
+    <div className="orfeo-modal-glow" style={{
+      zoom: size.scale,
       width: MODAL_WIDTH,
-      maxHeight: '65vh',
+      maxHeight: size.maxHeight(0.65),
       background: 'var(--bg-modal)',
       border: '1px solid var(--state-hover-bg)',
       borderRadius: 10,
-      zIndex: 401,
-      display: chordExplorerMinimized ? 'none' : 'flex', flexDirection: 'column',
+      display: 'flex', flexDirection: 'column',
       overflow: 'hidden',
       '--_modal-shadow': 'var(--elevation-modal)',
     } as CSSProperties}>
@@ -728,6 +746,7 @@ export default function ChordExplorer() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+          <DragGrip />
           {/* Easter egg — the logo is a hidden link to the Rite of Spring chord.
               Out of the Tab order: the focus trap would otherwise land on it
               when the window opens (outline + Space/Enter opening the card). */}
@@ -1444,6 +1463,8 @@ export default function ChordExplorer() {
         </div>,
         document.body
       )}
+    </div>
+    <ExplorerResizeCorner onMouseDown={size.startResize} onDoubleClick={size.resetScale} />
     </div>
   )
 }

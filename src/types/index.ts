@@ -46,6 +46,9 @@ export interface ParsedNote {
   // Absent has the same meaning as 'computed' for any note that predates
   // this field (old hints, notes assigned before this existed). ────────────
   handSource?: 'computed' | 'manual'
+  // ── Fingering, 1 (thumb) to 5, set by the player in the Note Editor and
+  // kept in the saved file (utils/fingering.ts). Never suggested by Orfeo.
+  finger?: number
 }
 
 export interface SustainEvent {
@@ -102,11 +105,27 @@ export interface ParsedMidi {
   // bytes (song identity, reloading, saving with the lead-in kept) and where
   // the song was cut — 0 when it wasn't. Set once a song has been prepared.
   _origRaw?: ArrayBuffer
+  /** practice mode's Hands apart (practice/handsApart.ts): the bytes before the
+   *  practice-only octave moves (edits and saves start from these), and how many notes moved */
+  _unmovedRaw?: ArrayBuffer
+  _handsApart?: number
+  /** practice mode's Octave in: notes beyond your keyboard moved an octave in (same moves as above) */
+  _octaveIn?: number
+  /** what the moves were made for ('' or missing: the song as written) */
+  _movesSig?: string
+  /** the song before the moves, to put back */
+  _unmoved?: ParsedMidi
   _leadTick?: number
   _leadSec?: number
   // ── The two staves of each keyboard instrument written as two tracks (track
   // indices, upper first): the chord reading treats each pair as one instrument
   _stavePairs?: [number, number][]
+  /** Orfeo split the piano into its hands and nobody has approved them yet (handMetadata.ts) */
+  _handsUnchecked?: boolean
+  /** someone approved the hands (utils/handMetadata.ts › handsApprovedIn) */
+  _handsApproved?: boolean
+  /** rebuilt by the arranger: how, and from which file (practice/arrangedMark.ts) */
+  _arranged?: { mode: 'easier' | 'tune'; original: string }
 }
 
 export type PlaybackState = 'stopped' | 'playing' | 'paused'
@@ -129,6 +148,15 @@ export interface TrackState {
   pan: number
   chorus: number
   reverb: number
+  // Practice mode: the part you play — silent unless you ask to hear it, but
+  // always shown (utils/trackShown.ts). Never saved.
+  practicePart?: boolean
+  // which hand this piano track is, in practice mode (the song has one track per hand)
+  practiceHand?: 'L' | 'R'
+  // practice mode: a keyboard in the band (organ, harpsichord, another piano)
+  // drawn on the piano roll too, faded in its own colour, so its harmony can be
+  // read; never on the keyboard or the score, never waited for (off by default)
+  practiceOnRoll?: boolean
 }
 
 // 25, 37 and 49 are the portable sizes (Settings › Keyboard › Portable keyboards)
@@ -200,6 +228,13 @@ declare global {
       setPrefs:            (data: Record<string, any>) => Promise<void>
       openFolder:          () => Promise<string | null>
       scanMidiFolder:      (path: string) => Promise<LibraryFile[]>
+      /** a lesson version's original (its kept path, or the same name), null if gone */
+      originalOf:          (path: string) => Promise<string | null>
+      /** songs with marks (tags, queue, stars, hidden) moved outside Orfeo, and where to (electron/movedSongs.ts) */
+      findMovedSongs:      (wanted: string[], library: string[], dryRun?: boolean) => Promise<{ oldPath: string; newPath: string }[]>
+      versionsOf:          (path: string) => Promise<{ original: string | null; versions: { path: string; n: number }[] }>
+      /** a lesson version (_ORFEO_vN only) to the bin */
+      removeVersion:       (path: string) => Promise<{ ok: boolean; message?: string }>
       getDemoFolder:       () => Promise<string | null>
       readLicenses:        () => Promise<{ orfeo: string; thirdParty: string } | null>
       loadMidiFromPath:    (path: string) => Promise<MidiFileResult | null>
@@ -212,9 +247,9 @@ declare global {
       windowClose:         () => Promise<void>
       transcriptGenerate:  (midiPath: string, noteNaming: string, accidentals: string) => Promise<{ success: boolean; path?: string; error?: string }>
       saveFileDialog:      (opts: { defaultPath: string; filters: { name: string; extensions: string[] }[] }) => Promise<string | null>
-      saveMidiEditor:      (payload: { filePath: string; outputPath: string; includedTracks: { index: number; newProgram: number; name?: string; color?: string; splitHand?: 'L' | 'R'; visible?: boolean; showOnKeyboard?: boolean; muted?: boolean }[]; mergeGroups: number[][]; mixer?: { index: number; volume: number; pan: number; chorus: number; reverb: number }[]; rhMaxFingers?: number; lhMaxFingers?: number; bpmRatio?: number; transposeSemitones?: number; finalKey?: { semitone: number; isMinor: boolean } }) => Promise<{ ok: boolean; message: string; filePath?: string; fileName?: string; base64?: string }>
+      saveMidiEditor:      (payload: { filePath: string; outputPath: string; includedTracks: { index: number; newProgram: number; name?: string; color?: string; splitHand?: 'L' | 'R'; visible?: boolean; showOnKeyboard?: boolean; muted?: boolean }[]; mergeGroups: number[][]; mixer?: { index: number; volume: number; pan: number; chorus: number; reverb: number }[]; rhMaxFingers?: number; lhMaxFingers?: number; bpmRatio?: number; transposeSemitones?: number; finalKey?: { semitone: number; isMinor: boolean }; handsUnchecked?: boolean; joinChopped?: number[] }) => Promise<{ ok: boolean; message: string; filePath?: string; fileName?: string; base64?: string }>
       saveMixerChannels:   (payload: { filePath: string; channels: { index: number; volume: number; pan: number; chorus: number; reverb: number }[] }) => Promise<{ ok: boolean; message?: string; filePath?: string; fileName?: string; base64?: string }>
-      saveNoteEditor:      (payload: { filePath: string; base64: string; summary?: string; newVersion?: boolean }) => Promise<{ ok: boolean; message?: string; filePath?: string; fileName?: string; base64?: string }>
+      saveNoteEditor:      (payload: { filePath: string; base64: string; summary?: string; newVersion?: boolean; bpmRatio?: number; transposeSemitones?: number; finalKey?: { semitone: number; isMinor: boolean } }) => Promise<{ ok: boolean; message?: string; filePath?: string; fileName?: string; base64?: string }>
       saveTempoKey:        (payload: { filePath: string; bpmRatio: number; transposeSemitones: number; summary: string; finalKey?: { semitone: number; isMinor: boolean } }) => Promise<{ ok: boolean; message?: string; filePath?: string; fileName?: string; base64?: string }>
       showMessageBox:      (opts: { type?: string; buttons: string[]; defaultId?: number; cancelId?: number; message: string; detail?: string }) => Promise<{ response: number }>
       confirmClose:        () => Promise<void>
@@ -231,6 +266,11 @@ declare global {
       deleteLibraryFolder: (libraryFolder: string, name: string) => Promise<{ ok: boolean; reason?: string }>
       renameLibraryFile: (filePath: string, newName: string) => Promise<{ ok: boolean; reason?: string; newPath?: string }>
       getFileLog:  (filePath: string) => Promise<{ type: string; timestamp: number; summary: string }[]>
+      // Practice numbers per song (practice mode), kept in their own files
+      practiceLoad: (song: string) => Promise<unknown | null>
+      practiceSave: (song: string, data: unknown) => Promise<boolean>
+      practiceForget: (song: string) => Promise<void>
+      practiceSaveCsv: (name: string, text: string) => Promise<string | null>
       logFileEvent: (filePath: string, type: string, summary: string) => Promise<void>
       listFileVersions: (filePath: string) => Promise<{ name: string; path: string; version: number; mtime: number }[]>
       moveLibraryFiles:    (filePaths: string[], libraryFolder: string, destFolderName: string | null) => Promise<{ oldPath: string; newPath: string }[]>
@@ -252,6 +292,16 @@ declare global {
       takeOpenWithFile:    () => Promise<string | null>
       onOpenWithFile:      (fn: (filePath: string) => void) => void
       simulateOpenWith:    (filePath: string) => Promise<void>
+      /** dev and test builds: the trained hand model reads hands in the main process too (saving) */
+      setHandModel:        (on: boolean) => Promise<void>
+      handReadsLoad:       () => Promise<{ readings: [string, string][]; done: string[] }>
+      handReadsAdd:        (readings: [string, string][], done: string[]) => Promise<void>
+      handReadsForget:     () => Promise<void>
+      resetSettings:       (opts: { keyboards: boolean }) => Promise<boolean>
+      resetLibrary:        (parts: string[]) => Promise<boolean>
+      devFreshWindow:      () => Promise<string>
+      devIsFreshWindow:    () => Promise<boolean>
+      saveHandShare:       (name: string, bytes: Uint8Array) => Promise<string | null>
       copyMidiToLibrary:   (sourcePath: string, libraryFolder: string) => Promise<string>
       // Foreign format import cache
       getCachedImport:     (sourcePath: string, cachePath: string) => Promise<string | null>
@@ -333,6 +383,6 @@ export interface TapSession {
 export type SettingsGroupId =
   // 'playback-editing' is the Playback group (its id kept so saved choices still apply)
   | 'audio' | 'midi-files-library' | 'playback-editing' | 'practice' | 'editing'
-  | 'notation' | 'keyboard' | 'piano-roll' | 'appearance' | 'midi' | 'language'
+  | 'notation' | 'keyboard' | 'piano-roll' | 'appearance' | 'midi' | 'language' | 'community' | 'reset'
   // dev mode only (simAvailable): every test tool
   | 'devtools'

@@ -1,4 +1,5 @@
 import type { Hand, ParsedTrack } from '../types'
+import { handReaderTag } from './handAssignment'
 
 // ── Hand-tag persistence: internal sidecar + portable export hint ────────────
 //
@@ -43,21 +44,24 @@ import type { Hand, ParsedTrack } from '../types'
 // — not flaky, just two different (and differently labeled) code paths.
 
 // ── Track-name hint (whole-track hand) ────────────────────────────────────────
-const HAND_SUFFIX: Record<Hand, string> = { L: ' LH', R: ' RH' }
-const HAND_SUFFIX_RE = /\s+(LH|RH)\s*$/i
+// Written in full since 5. 12. ("Piano Left Hand"); files saved before then
+// say "Piano LH" / "Piano RH" and are still read
+const HAND_SUFFIX: Record<Hand, string> = { L: ' Left Hand', R: ' Right Hand' }
+const HAND_SUFFIX_RE = /(^|\s+)(LH|RH|Left Hand|Right Hand)\s*$/i
 
 export function stripHandSuffix(name: string): string {
-  return name.replace(HAND_SUFFIX_RE, '')
+  return name.replace(HAND_SUFFIX_RE, '').trim()
 }
 
 export function nameHandFromSuffix(name: string): Hand | null {
   const m = name.match(HAND_SUFFIX_RE)
   if (!m) return null
-  return m[1].toUpperCase() === 'LH' ? 'L' : 'R'
+  return m[2].toUpperCase().startsWith('L') ? 'L' : 'R'
 }
 
+/** "Piano" + L → "Piano Left Hand"; a name that was only a hand ("Left Hand", "") becomes "Piano Left Hand" */
 export function withHandSuffix(baseName: string, hand: Hand): string {
-  return `${stripHandSuffix(baseName)}${HAND_SUFFIX[hand]}`
+  return `${stripHandSuffix(baseName) || 'Piano'}${HAND_SUFFIX[hand]}`
 }
 
 // ── Run-length encoding for a mixed-hand track's per-note hand sequence ──────
@@ -133,6 +137,10 @@ const HAND_MAP_PREFIX = 'ORFEO_HAND_MAP:'
 // tags forever, since the whole point of the hint is to *skip* recomputing.
 // Cheap to recompute (same single track, no merge), so there's no reason not to.
 export const HAND_ENGINE_VERSION = 14
+// …followed by the trained hand model's name when it reads too ("13mrun2"):
+// hands the model saved are read again without it, and the other way round.
+// An older Orfeo reads the number and ignores the rest.
+export const handVersion = (): string => `${HAND_ENGINE_VERSION}${handReaderTag()}`
 
 export interface TextMeta {
   type: 'text'
@@ -147,7 +155,7 @@ export interface TextMeta {
 // an older pre-handSource export. ───────────────────────────────────────────
 export function encodeHandMapMeta(trackIndex: number, hands: Hand[], sources?: ('computed' | 'manual')[]): TextMeta {
   const sourceSeg = sources && sources.some(s => s === 'manual') ? `:${encodeSourceRLE(sources)}` : ''
-  return { type: 'text', text: `${HAND_MAP_PREFIX}${HAND_ENGINE_VERSION}:${trackIndex}:${encodeHandRLE(hands)}${sourceSeg}`, ticks: 0 }
+  return { type: 'text', text: `${HAND_MAP_PREFIX}${handVersion()}:${trackIndex}:${encodeHandRLE(hands)}${sourceSeg}`, ticks: 0 }
 }
 
 // `current` is false for a hint written by an older engine version: its
@@ -164,7 +172,7 @@ export function parseHandMapMeta(text: string): { trackIndex: number; hands: Han
   const version = parseInt(versionStr, 10)
   const trackIndex = parseInt(trackIndexStr, 10)
   if (isNaN(version) || isNaN(trackIndex)) return null
-  return { trackIndex, hands: decodeHandRLE(rle), sources: sourceRle ? decodeSourceRLE(sourceRle) : undefined, current: version === HAND_ENGINE_VERSION }
+  return { trackIndex, hands: decodeHandRLE(rle), sources: sourceRle ? decodeSourceRLE(sourceRle) : undefined, current: versionStr === handVersion() }
 }
 
 // Which notes of a parsed hint to apply: all of them from a current hint,
@@ -197,7 +205,10 @@ export function buildHandExportHint(
 
   const allSame = hands.every(h => h === hands[0])
   if (allSame && hands.length === notes.length) {
-    return { name: withHandSuffix(trackName, hands[0]), meta: null }
+    // the hands you set or confirmed ride along in the map, so a hand track
+    // saved halfway through checking keeps them (3. 12.: the name alone lost them)
+    const mine = notes.some(n => n.handSource === 'manual')
+    return { name: withHandSuffix(trackName, hands[0]), meta: mine ? encodeHandMapMeta(trackIndex, hands, tagged.map(n => n.handSource ?? 'computed')) : null }
   }
   const sources = tagged.map(n => n.handSource ?? 'computed')
   return { name: trackName, meta: encodeHandMapMeta(trackIndex, hands, sources) }
@@ -247,4 +258,48 @@ export function restoreHandTagsFromHints(
   }
 
   return restoredAny
+}
+
+// ── Hands Orfeo split but nobody has approved yet ──────────────────────────
+// Orfeo's own split names its tracks Left / Right like an arranger's would, so
+// the names alone can't say who made the hands. This header text event says
+// Orfeo did and nobody has approved them: until you check the unsure places
+// and approve, the song isn't ready to practise (3. 12., the user: a split
+// was a lesson at once, with wrong notes nobody had looked at). Approving
+// takes it out. One mark for the song, not per track: saves renumber tracks.
+export const HANDS_UNCHECKED = 'ORFEO_HANDS_UNCHECKED'
+
+export function handsUncheckedIn(meta: { text?: string }[]): boolean {
+  return meta.some(m => typeof m.text === 'string' && m.text.startsWith(HANDS_UNCHECKED))
+}
+
+/** Put the mark in (true) or take it out (false), on a header meta list */
+export function setHandsUnchecked<T extends { text?: string }>(meta: T[], on: boolean): (T | TextMeta)[] {
+  return setMark(meta, HANDS_UNCHECKED, on)
+}
+
+// ── Hands someone listened to and approved ─────────────────────────────────
+// What makes a song ready to practise is inside the file, not its track names
+// (5. 12., the user): every note on its hand's track, the two playing like
+// hands, and this mark, written by Approve. A file whose hands were mixed up
+// elsewhere afterwards stops playing like hands and asks again by itself.
+export const HANDS_APPROVED = 'ORFEO_HANDS_APPROVED'
+
+export function setHandsApproved<T extends { text?: string }>(meta: T[], on: boolean): (T | TextMeta)[] {
+  return setMark(meta, HANDS_APPROVED, on)
+}
+
+/** Approved: the mark, or a lesson copy Orfeo saved before the mark existed
+ *  (an _ORFEO_vN file with a Left and a Right track named by its save, and no
+ *  "not checked yet" mark): those were approved the old way, nothing to redo */
+export function handsApprovedIn(meta: { text?: string }[], path: string, trackNames: string[]): boolean {
+  if (meta.some(m => typeof m.text === 'string' && m.text.startsWith(HANDS_APPROVED))) return true
+  if (handsUncheckedIn(meta) || !/_ORFEO_v\d+/i.test(path)) return false
+  const hands = trackNames.map(nameHandFromSuffix)
+  return hands.includes('L') && hands.includes('R')
+}
+
+function setMark<T extends { text?: string }>(meta: T[], mark: string, on: boolean): (T | TextMeta)[] {
+  const rest = meta.filter(m => !(typeof m.text === 'string' && m.text.startsWith(mark)))
+  return on ? [...rest, { type: 'text', text: mark, ticks: 0 }] : rest
 }

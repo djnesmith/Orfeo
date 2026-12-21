@@ -7,15 +7,20 @@ import { buildKeyLayoutView } from '../../utils/keyLayout'
 import { startKeyView, targetRange, foldRange, foldIntoRange, keyHeightFor, labelScaleFor } from '../../utils/keyView'
 import { notesSoundingAt } from '../../utils/midiParser'
 import type { SoundingNote } from '../../utils/midiParser'
-import { buildPitchHandIndex, lookupNoteHandAtTime, detectPerformanceBoundary } from '../../utils/handBoundaries'
 import type { Hand } from '../../types'
 import { isHomogeneousHandTrack } from '../../utils/handColors'
 import { liveHandColor } from '../../audio/liveHandColor'
 import Tooltip, { useTooltip } from '../Tooltip'
+import { usePractice } from '../../practice/practiceMode'
 import { ContextMenu, ContextMenuItem } from '../ContextMenu'
 import { outputLatencySec } from '../../audio/engine'
 import { isShown } from '../../utils/trackShown'
+import { mergeKeyLights } from '../../utils/keyboardLights'
+import { lockChord } from '../../utils/lockChord'
 import { t } from '../../utils/i18n'
+import { useKeyFingers } from '../../practice/keyFingers'
+import { useWaitPulse } from '../../practice/practiceLights'
+import { devClickKey } from '../../practice/devPlay'
 
 const HAND_LH = 'var(--hand-lh)'
 const HAND_RH = 'var(--hand-rh)'
@@ -44,6 +49,27 @@ function resolveCurrentIndex(seq: { displayTime: number }[], currentTime: number
   return idx
 }
 
+// ── A finger number on a key (practice mode): a circle at the very top of
+// the key, as contrasting as it gets: black on a white key, white on a black
+// one, with a ring so it stands out on a lit key too ───────────────────────
+// a suggested finger (Orfeo's, not yours) is drawn the other way round: a light disc, dark number
+function FingerCircle({ finger, black, scale, suggested = false }: { finger: number; black: boolean; scale: number; suggested?: boolean }) {
+  const size = Math.round((black ? 15 : 18) * scale)
+  const ink = black ? '#ffffff' : '#0d0d12', paper = black ? '#0d0d12' : '#ffffff'
+  return (
+    <span style={{
+      position: 'absolute', top: 6, left: '50%', transform: 'translateX(-50%)',
+      width: size, height: size, borderRadius: '50%', zIndex: 3,
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: suggested ? paper : ink, color: suggested ? ink : paper,
+      border: `2px solid ${paper}`, boxSizing: 'content-box',
+      boxShadow: '0 1px 3px rgba(0,0,0,0.6)',
+      fontFamily: 'var(--font-mono)', fontWeight: 800, fontSize: Math.round(size * 0.68), lineHeight: 1,
+      userSelect: 'none', pointerEvents: 'none',
+    }}>{finger}</span>
+  )
+}
+
 export default function Keyboard() {
   const keyboardSize = useStore((s) => s.keyboardSize)
   const keyboardOctave = useStore((s) => s.keyboardOctave)
@@ -61,6 +87,11 @@ export default function Keyboard() {
   const chordNamingStyle        = useStore((s) => s.chordNamingStyle)
   const showOctaveLabels        = useStore((s) => s.showOctaveLabels)
   const showNoteNamesOnKeyboard = useStore((s) => s.showNoteNamesOnKeyboard)
+  // practice mode: your fingering on the keys (practice/keyFingers.ts)
+  const keyFingers = useKeyFingers((s) => s.fingers)
+  const keyFingersSuggested = useKeyFingers((s) => s.suggested)
+  // practice mode: the keys the song waits for pulse until you play them
+  const waitPulse = useWaitPulse((s) => s.keys)
   const playbackState = useStore((s) => s.playbackState)
   const explorerKeys = useStore((s) => s.explorerKeys)
   const explorerKeyColors = useStore((s) => s.explorerKeyColors)
@@ -86,10 +117,7 @@ export default function Keyboard() {
   // 900-line component every tick. The only two things that actually need
   // it are (a) the current chord index below, subscribed as an already-
   // derived value so Zustand only re-renders when the RESOLVED index
-  // changes (a handful of times per song, not every tick), and (b)
-  // getHardwareHand()'s per-key hand lookup, which only matters at the
-  // moments activeKeys itself changes (note on/off) — so it reads
-  // currentTime non-reactively via getState() at that point instead. ───────
+  // changes (a handful of times per song, not every tick). ───────
   // ── Chord-name timing follows the same output-latency correction as the
   // keyboard's own key lights (see getOutputLatencySec() in the engine
   // hooks) — only while actually playing, since a scrub/pause isn't tied to
@@ -118,7 +146,7 @@ export default function Keyboard() {
   // the moment a file opens. Cached by a cheap signature (file + rounded
   // time + which tracks + transpose) so the actual note scan only reruns
   // when one of those genuinely changes. ─────────────────────────────────
-  const reflectCacheRef = useRef<{ key: string; result: SoundingNote[] } | null>(null)
+  const reflectCacheRef = useRef<{ key: string; midi: unknown; result: SoundingNote[] } | null>(null)
   const reflectSounding = useStore((s) => {
     if (!s.reflectPianoRollOnKeyboard || s.playbackState === 'playing' || !s.midi) return EMPTY_SOUNDING
     // An Explorer on screen owns the keyboard: the song's notes at the
@@ -139,20 +167,18 @@ export default function Keyboard() {
     if (litIndices.size === 0) return EMPTY_SOUNDING
     const key = `${s.midi.fileName}|${s.currentTime.toFixed(4)}|${[...litIndices].join(',')}|${s.detectedKey?.transpose ?? 0}`
     const cached = reflectCacheRef.current
-    if (cached && cached.key === key) return cached.result
+    if (cached && cached.key === key && cached.midi === s.midi) return cached.result   // the song itself too: two versions can share a file name
     const litTracks = s.midi.tracks.filter(t => litIndices.has(t.index))
     const result = notesSoundingAt(litTracks, s.currentTime, s.detectedKey?.transpose ?? 0)
-    reflectCacheRef.current = { key, result }
+    reflectCacheRef.current = { key, midi: s.midi, result }
     return result
   })
   const reflectKeys = useMemo(() => new Set(reflectSounding.map(s => s.midi)), [reflectSounding])
-  const showHandLabels = useStore((s) => s.showHandLabels)
   const noteEditorActiveForColours = useStore((s) => s.noteEditorActive)
   const showHandLetters = useStore((s) => s.showHandLetters)
-  const handLabelMode = useStore((s) => s.handLabelMode)
-  const performanceSplitSensitivity = useStore((s) => s.performanceSplitSensitivity)
   const presentationMode = useStore((s) => s.presentationMode)
-  const playbarVisible = useStore(playbarOn)
+  const practicing = usePractice((s) => s.active)   // practice mode draws its own strip
+  const playbarVisible = useStore(playbarOn)   // practice mode may decide it for itself
   const shiftHeldRef = useRef(false)
   // ── Tracks whether the primary mouse button is held, enabling glissando drag ──
   const isMouseDown = useRef(false)
@@ -353,33 +379,11 @@ export default function Keyboard() {
     // a locked chord and an Explorer never light the keyboard at once
     if (chordExplorerOpen || scaleExplorerOpen) { setChordCtxMenu(null); return }
     const { realMidi, displayName, inversionCount } = chordCtxMenu
-    // ── The real voicing from the file (built in handleChordContextMenu).
-    // Clamp to the current keyboard's playable range as a safety net; a
-    // portable keyboard moves the outside notes onto it by octaves instead. ──
-    const { min, max } = targetRange({ keyboardSize, keyboardOctave })
-    const fold = foldRange({ keyboardSize, keyboardOctave })
-    const midiNotes = fold
-      ? [...new Set(realMidi.map(m => foldIntoRange(m, min, max)))]
-      : realMidi.filter(m => m >= min && m <= max)
-    if (midiNotes.length > 0) {
-      // ── Lock-a-chord is a single detached chord being studied while
-      // paused, not song playback — a tool, so amber (--lock-chord-color),
-      // never the source-track / LH-RH colors the song's own notes keep
-      // ("Reflect on keyboard"), so the two read apart on keys they share
-      // (see allActiveColors below). An Explorer uses amber too, so the two
-      // never show at once: opening one lets go of the lock. ─────────────
-      const colors = new Map(midiNotes.map(m => [m, 'var(--lock-chord-color)'] as [number, string]))
-      // ── Setting lockedKeys is enough — LockedChordModal auto-opens itself
-      // via its own effect watching lockedKeys.size, same as Shift+Click. ────
-      setLockedKeysStore(new Set(midiNotes), colors)
-      useStore.getState().setOriginalLockedChordName(displayName)
-      // Real inversion + distinct-note count so the modal labels it "D7/A 2ⁿᵈ
-      // inv" exactly as the playback display did, not a bare root-position "D7".
-      useStore.getState().setLockedInversionCount(inversionCount)
-      useStore.getState().setLockedChordNoteCount(new Set(midiNotes.map(m => m % 12)).size)
-    }
+    // the real voicing from the file, with its real inversion, so the window
+    // names it exactly as the chord display did
+    lockChord(realMidi, displayName, inversionCount)
     setChordCtxMenu(null)
-  }, [chordCtxMenu, keyboardSize, keyboardOctave, setLockedKeysStore, chordExplorerOpen, scaleExplorerOpen])
+  }, [chordCtxMenu, chordExplorerOpen, scaleExplorerOpen])
 
   const handleOpenChordInExplorer = useCallback(() => {
     if (!chordCtxMenu) return
@@ -465,13 +469,33 @@ export default function Keyboard() {
   // name an octave (or more) in, fainter — so all of the music still shows ──
   const fold = useMemo(() => foldRange({ keyboardSize, keyboardOctave }), [keyboardSize, keyboardOctave])
 
-  const allActiveKeysRaw = useMemo(() => {
-    const merged = new Set(activeKeys)
-    lockedKeys.forEach(k => merged.add(k))
-    explorerKeys.forEach(k => merged.add(k))
-    reflectKeys.forEach(k => merged.add(k))
-    return merged
-  }, [activeKeys, lockedKeys, explorerKeys, reflectKeys])
+  // "Reflect on keyboard" — the paused song's notes in their own track (or
+  // left/right hand) colours, exactly as playback lights them: amber belongs
+  // to the tools (Explorers, glissando), so a chord auditioned over a paused
+  // song stays tellable apart from the song's own notes.
+  const midiTracks = useStore((s) => s.midi?.tracks)
+  const trackStates = useStore((s) => s.tracks)
+  const homogeneousTracks = useMemo(
+    () => new Map((midiTracks ?? []).map(t => [t.index, isHomogeneousHandTrack(t.notes)])),
+    [midiTracks])
+  const reflectColors = useMemo(() => {
+    const m = new Map<number, string>()
+    // the roll's own colour rule (liveHandColor), so a key never differs from its note
+    for (const n of reflectSounding) {
+      const base = trackStates.find(t => t.index === n.trackIndex)?.color ?? 'var(--text-amber)'
+      m.set(n.midi, liveHandColor(n, base, homogeneousTracks.get(n.trackIndex) ?? false))
+    }
+    return m
+  }, [reflectSounding, trackStates, homogeneousTracks, noteEditorActiveForColours])
+
+  // one merge for keys and colours (utils/keyboardLights.ts): a locked chord
+  // stands alone, the paused song's notes don't light around it
+  const { keys: allActiveKeysRaw, colors: allActiveColors } = useMemo(() => mergeKeyLights({
+    active: { keys: activeKeys, colors: activeKeyColors },
+    song: { keys: reflectKeys, colors: reflectColors },
+    explorer: { keys: explorerKeys, colors: explorerKeyColors },
+    locked: { keys: lockedKeys, colors: lockedColors },
+  }), [activeKeys, activeKeyColors, reflectKeys, reflectColors, explorerKeys, explorerKeyColors, lockedKeys, lockedColors])
   // folded key → the note it stands for (only keys not lit by a note of their own)
   const foldedFrom = useMemo(() => {
     const m = new Map<number, number>()
@@ -490,35 +514,6 @@ export default function Keyboard() {
     return merged
   }, [allActiveKeysRaw, foldedFrom])
 
-  // "Reflect on keyboard" — the paused song's notes in their own track (or
-  // left/right hand) colours, exactly as playback lights them: amber belongs
-  // to the tools (Explorers, glissando), so a chord auditioned over a paused
-  // song stays tellable apart from the song's own notes.
-  const midiTracks = useStore((s) => s.midi?.tracks)
-  const trackStates = useStore((s) => s.tracks)
-  const homogeneousTracks = useMemo(
-    () => new Map((midiTracks ?? []).map(t => [t.index, isHomogeneousHandTrack(t.notes)])),
-    [midiTracks])
-  const reflectColors = useMemo(() => {
-    const m = new Map<number, string>()
-    // the roll's own colour rule (liveHandColor), so a key never differs from its note
-    for (const n of reflectSounding) {
-      const base = trackStates.find(t => t.index === n.trackIndex)?.color ?? 'var(--text-amber)'
-      m.set(n.midi, liveHandColor(n, base, homogeneousTracks.get(n.trackIndex) ?? false))
-    }
-    return m
-  }, [reflectSounding, trackStates, homogeneousTracks, showHandLabels, noteEditorActiveForColours])
-
-  const allActiveColors = useMemo(() => {
-    const merged = new Map(activeKeyColors)
-    // the song first, then the tools over it: Explorer tiles, then a locked
-    // chord's pink, which stays the visible one on a shared key
-    reflectColors.forEach((c, k) => merged.set(k, c))
-    explorerKeyColors.forEach((c, k) => merged.set(k, c))
-    lockedColors.forEach((c, k) => merged.set(k, c))
-    return merged
-  }, [activeKeyColors, lockedColors, explorerKeyColors, reflectColors])
-
   const getColor = (midi: number): string | null => {
     if (!allActiveKeys.has(midi)) return null
     const from = foldedFrom.get(midi)
@@ -531,10 +526,8 @@ export default function Keyboard() {
   }
 
   // ── Non-color hand signal — a key lit in HAND_LH/HAND_RH is a tagged file
-  // note whose hand was, until now, shown by color alone (see comment above
-  // getHardwareHand: the hardware-boundary strip deliberately skips these).
-  // Recover the L/R from the resolved color itself so a colorblind user gets
-  // the same glyph backup the hardware-guess strip already had. ───────────
+  // note whose hand was, until now, shown by color alone. Recover the L/R
+  // from the resolved color itself so a colorblind user gets a glyph too. ───
   const getColorHand = (colorValue: string | null): Hand | null =>
     colorValue === HAND_LH ? 'L' : colorValue === HAND_RH ? 'R' : null
 
@@ -544,29 +537,6 @@ export default function Keyboard() {
   // keys' own activation pattern elsewhere in this file. ───────────────────
   const activateOnKey = (fn: () => void) => (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn() }
-  }
-
-  // ── Performance mode: per-note hand strip — hardware MIDI keys only. A file
-  // note's hand tag is already shown via the key's own glow color (see
-  // useAudioEngine.ts/useSamplesEngine.ts resolveHandAwareColor), so this strip
-  // would be redundant there — it exists solely for hardware-played notes,
-  // which have no backing file note (lookupNoteHandAtTime returns null) and so
-  // have no other way to show the live gap-inference hand guess.
-  const pitchHandIndex = useMemo(() => (midi ? buildPitchHandIndex(midi) : null), [midi])
-  const hardwareBoundary = useMemo(() => {
-    if (handLabelMode !== 'performance') return null
-    return detectPerformanceBoundary([...activeKeys].sort((a, b) => a - b), performanceSplitSensitivity)
-  }, [activeKeys, handLabelMode, performanceSplitSensitivity])
-
-  const getHardwareHand = (noteMidi: number): Hand | null => {
-    if (!showHandLabels || handLabelMode !== 'performance' || !allActiveKeys.has(noteMidi)) return null
-    // Non-reactive read — this only matters at the moments activeKeys itself
-    // changes (note on/off), which already re-renders this component; no need
-    // to also subscribe to currentTime's ~60x/sec ticks for it.
-    const tagged = pitchHandIndex ? lookupNoteHandAtTime(pitchHandIndex, noteMidi, useStore.getState().currentTime) : null
-    if (tagged) return null // already shown via the key's glow color — no strip needed
-    if (hardwareBoundary === null) return null
-    return noteMidi < hardwareBoundary ? 'L' : 'R'
   }
 
   // ── Manual chord detection — playback display is now sourced from chordSequence ─
@@ -603,6 +573,8 @@ export default function Keyboard() {
   // fade timer) instead of the normal timed ring, since any timer duration
   // still overlaps neighboring keys during a fast sweep.
   const handleKeyClick = useCallback((midi: number, isGlissando = false) => {
+    // Dev Tools › Play without a keyboard: in practice mode a click is playing
+    if (devClickKey(midi, isGlissando)) return
     // Shift+Click locks a chord — not while an Explorer has the keyboard
     if (shiftHeldRef.current && !chordExplorerOpen && !scaleExplorerOpen) {
       const next = new Set(lockedKeys)
@@ -694,10 +666,10 @@ export default function Keyboard() {
   }, [playbarVisible])
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column' }}>
+    <div data-tour="keyboard" style={{ display: 'flex', flexDirection: 'column' }}>
       {/* ── Chord bar — hidden in Presentation Mode; fixed 36px so toggling the
           prompter never shifts the row above it ── */}
-      {!presentationMode && <div data-keyboard-header style={{
+      {!presentationMode && !practicing && <div data-keyboard-header style={{
         height: 36,
         background: 'var(--bg-modal-header)',
         borderTop: '1px solid var(--border)',
@@ -1003,8 +975,8 @@ export default function Keyboard() {
           {whiteKeys.map((k, i) => {
             const ratio = keyRatios[k.midi - min]
             if (!ratio || ratio.x >= 1 || ratio.x + ratio.width <= 0) return null
-            const color = getColor(k.midi)
-            const hand = getHardwareHand(k.midi)
+            const pulse = waitPulse.get(k.midi)
+            const color = pulse ? null : getColor(k.midi)
             const colorHand = showHandLetters ? getColorHand(color) : null
             const locked = lockedKeys.has(k.midi)
             const isC = k.midi % 12 === 0
@@ -1047,12 +1019,6 @@ export default function Keyboard() {
                   minWidth: 0,
                   }}
               >
-                {hand && (
-                  <span style={{
-                    position: 'absolute', top: 0, left: 0, right: 0, height: 3,
-                    background: hand === 'L' ? HAND_LH : HAND_RH, pointerEvents: 'none',
-                  }} />
-                )}
                 {/* ── Hand letter badge — dark square + white letter, sized as a
                     percentage of THIS key's own rendered width (not a fixed px),
                     so it scales correctly whether the keyboard shows 61, 73, or 88
@@ -1080,10 +1046,12 @@ export default function Keyboard() {
                 )}
                 {label && (
                   <span
-                    style={{ fontWeight: 600, pointerEvents: 'none', color: color ? 'var(--text-white)' : 'var(--key-label-dim)', fontFamily: 'var(--font-mono)', fontSize: Math.round(((chordExplorerOpen || scaleExplorerOpen) ? 11 : 9) * labelScale) }}>
+                    style={{ fontWeight: 600, pointerEvents: 'none', color: color ? 'var(--text-white)' : 'var(--key-label-dim)', fontFamily: 'var(--font-mono)', fontSize: Math.round(((chordExplorerOpen || scaleExplorerOpen) ? 11 : 10) * labelScale) }}>
                     {label}
                   </span>
                 )}
+                {pulse && <WaitPulse colour={pulse} />}
+                {keyFingers.has(k.midi) && <FingerCircle finger={keyFingers.get(k.midi)!} black={false} scale={labelScale} suggested={keyFingersSuggested.has(k.midi)} />}
               </div>
             )
           })}
@@ -1097,8 +1065,8 @@ export default function Keyboard() {
             if (!ratio || ratio.x >= 1 || ratio.x + ratio.width <= 0) return null
             const leftPct  = ratio.x * 100
             const widthPct = ratio.width * 100
-            const color = getColor(k.midi)
-            const hand = getHardwareHand(k.midi)
+            const pulse = waitPulse.get(k.midi)
+            const color = pulse ? null : getColor(k.midi)
             const colorHand = showHandLetters ? getColorHand(color) : null
             const locked = lockedKeys.has(k.midi)
             return (
@@ -1146,13 +1114,6 @@ export default function Keyboard() {
                   zIndex: 2,
                 }}
               >
-                {hand && (
-                  <span style={{
-                    position: 'absolute', top: 0, left: 0, right: 0, height: 3,
-                    background: hand === 'L' ? HAND_LH : HAND_RH, pointerEvents: 'none',
-                    borderRadius: '2px 2px 0 0',
-                  }} />
-                )}
                 {/* ── Hand letter badge — inverted from the white-key version (light
                     square + dark letter, black keys are already dark) so it reads
                     at a glance which key type it's on. Sized off this key's own
@@ -1172,6 +1133,8 @@ export default function Keyboard() {
                     {colorHand}
                   </span>
                 )}
+                {pulse && <WaitPulse colour={pulse} />}
+                {keyFingers.has(k.midi) && <FingerCircle finger={keyFingers.get(k.midi)!} black scale={labelScale} suggested={keyFingersSuggested.has(k.midi)} />}
                 {color && showNoteNamesOnKeyboard && noteNaming !== 'hidden' && (
                   <span style={{
                     position: 'absolute', bottom: 3, left: '50%',
@@ -1201,4 +1164,12 @@ export default function Keyboard() {
       )}
     </div>
   )
+}
+
+// ── A key the song waits for: its note's colour on the roll, slowly coming and
+// going (all the notes of a chord together), until you play it (practice mode)
+function WaitPulse({ colour }: { colour: string }) {
+  return <span aria-hidden className="orfeo-wait-pulse" style={{
+    position: 'absolute', inset: 0, borderRadius: 'inherit', pointerEvents: 'none', background: colour,
+  }} />
 }

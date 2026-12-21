@@ -12,6 +12,7 @@
 // - Save all: note edits first (their own save), then mixer, tempo & key and
 //   shown / lights / mute together in one version.
 import { useStore, playerTrackFlags } from '../store'
+import { pianoSet } from '../practice/pianoSet'
 import type { TrackState } from '../types'
 import { NES, buildNoteEditSummary } from './noteEditorState'
 import { computeTempoKeyPayload, saveTempoKeyChanges } from './tempoKeySave'
@@ -92,7 +93,7 @@ export function collectUnsaved(): UnsavedRow[] {
     if (f.muted) parts.push(plural(f.muted, t`1 muted or unmuted`, t`${f.muted} muted or unmuted`))
     rows.push({ kind: 'tracks', label: t`Tracks`, detail: parts.join(' · ') })
   }
-  if (countUnsaved(s.tracks, s.mixerBaseline, s.focusActive).playbackEditor) rows.push({ kind: 'playbackEditor', label: t`Playback Editor`, detail: t`Open, with edits` })
+  if (countUnsaved(s.tracks, s.mixerBaseline, s.focusActive || s.practiceActive).playbackEditor) rows.push({ kind: 'playbackEditor', label: t`Playback Editor`, detail: t`Open, with edits` })
   if (s.pendingImportedFile) rows.push({ kind: 'import', label: t`Imported file`, detail: t`Not saved as MIDI yet` })
   return rows
 }
@@ -127,7 +128,7 @@ export async function keepUnsavedAround(save: () => Promise<boolean>, saves: Set
   const s = useStore.getState()
   const base = s.mixerBaseline
   const handTrack = s.noteEditorSoloTrackIndex
-  const handBefore = s.preSoloTrackVisibility
+  let handBefore = s.preSoloTrackVisibility
   const was = new Map(s.tracks.map(tr => [tr.index, { ...tr, ...playerTrackFlags(tr) }]))
   const ratio = s.originalBpm > 0 ? s.bpm / s.originalBpm : 1
   const transpose = s.detectedKey?.transpose ?? 0
@@ -156,6 +157,13 @@ export async function keepUnsavedAround(save: () => Promise<boolean>, saves: Set
     if (ratio !== 1) useStore.setState({ bpm: after.originalBpm * ratio })
     if (transpose !== 0 && after.detectedKey) useStore.setState({ detectedKey: { ...after.detectedKey, transpose } })
   }
+  // Opened with Focus on, the Note Editor's hand view remembers what Focus
+  // showed. The reload ended Focus, so it's your own eyes it goes back to now
+  // (19. 12.: the tracks Focus hid counted as hidden by you, and stayed so).
+  if (s.focusActive && handBefore && now.preSoloTrackVisibility === handBefore) {
+    handBefore = now.tracks.map(tr => was.get(tr.index)?.visible ?? tr.visible)
+    useStore.setState({ preSoloTrackVisibility: handBefore })
+  }
   // The Note Editor's hand view: the reload showed every track again. Put it
   // back after the player's eyes above, so leaving the view later returns to
   // those (unless the Note Editor's own save already did it).
@@ -163,8 +171,9 @@ export async function keepUnsavedAround(save: () => Promise<boolean>, saves: Set
     setTimeout(() => {
       const st = useStore.getState()
       if (!st.noteEditorActive || st.preSoloTrackVisibility !== handBefore || !st.tracks.some(tr => tr.index === handTrack)) return
-      useStore.setState({ noteEditorSoloTrackIndex: null, preSoloTrackVisibility: null })
-      useStore.getState().soloTrackForEdit(handTrack, { keepPlayhead: true })
+      useStore.setState({ noteEditorSoloTrackIndex: null, noteEditorSoloTracks: null, preSoloTrackVisibility: null })
+      const set = pianoSet(useStore.getState().tracks, handTrack)
+      useStore.getState().soloTrackForEdit(handTrack, { keepPlayhead: true, also: set })
     }, 0)
   }
   return ok
@@ -210,6 +219,7 @@ export function undoMixer() {
 
 export function undoTrackFlags() {
   const s = useStore.getState()
+  if (s.practiceActive) s.setPracticeTracks(false)  // practice mode puts its own back first
   if (s.focusActive) s.setTrackMuteFilter(false)  // Focus mode puts its own back first
   const now = useStore.getState()
   for (const tr of now.tracks) {

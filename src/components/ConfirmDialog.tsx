@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom'
 import { subscribeConfirm, type ConfirmState } from '../utils/confirmController'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { t } from '../utils/i18n'
+import { DragGrip } from './DragGrip'
 
 // ── ConfirmDialogHost ─────────────────────────────────────────────────────────
 // Always-mounted; renders a modal only when a confirmDialog() call is pending.
@@ -92,18 +93,20 @@ export function ConfirmDialogHost() {
         } as CSSProperties}
         onMouseDown={startDrag}
       >
-        {state.title && (
-          <div style={{
-            fontFamily: 'var(--font-mono)',
-            fontSize: 'var(--text-sm)',
-            color: 'var(--text-amber)',
-            letterSpacing: '0.08em',
-            textTransform: 'uppercase',
-            marginBottom: 10,
-          }}>
-            {state.title}
-          </div>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 10 }}>
+          <DragGrip />
+          {state.title && (
+            <div style={{
+              fontFamily: 'var(--font-mono)',
+              fontSize: 'var(--text-sm)',
+              color: 'var(--text-amber)',
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase',
+            }}>
+              {state.title}
+            </div>
+          )}
+        </div>
         <div style={{ color: 'var(--text-default)', fontSize: 'var(--text-base)', lineHeight: 1.5 }}>
           {state.message}
         </div>
@@ -123,6 +126,7 @@ export function ConfirmDialogHost() {
             const isPrimary    = i === 0
             const isDestructive = i === state.destructiveIndex
             const isSecondary  = i === state.secondaryIndex
+            const isDanger     = isPrimary && !!state.dangerPrimary
             return (
               <button
                 key={i}
@@ -132,9 +136,9 @@ export function ConfirmDialogHost() {
                   borderRadius: 'var(--radius-sm)',
                   fontSize: 'var(--text-sm)',
                   cursor: 'pointer',
-                  border:      isPrimary ? 'none' : isSecondary ? '1px solid var(--text-amber)' : '1px solid var(--text-inactive)',
-                  background:  isPrimary ? 'var(--text-amber)' : isSecondary ? 'var(--bg-modal-header)' : 'transparent',
-                  color:       isPrimary ? 'var(--bg-modal-header)' : isSecondary ? 'var(--text-amber)' : isDestructive ? 'var(--color-input-error)' : 'var(--text-default)',
+                  border:      isDanger ? '1px solid var(--status-error-hover)' : isPrimary ? 'none' : isSecondary ? '1px solid var(--text-amber)' : '1px solid var(--text-inactive)',
+                  background:  isDanger ? 'var(--status-error)' : isPrimary ? 'var(--text-amber)' : isSecondary ? 'var(--bg-modal-header)' : 'transparent',
+                  color:       isDanger ? '#fff' : isPrimary ? 'var(--bg-modal-header)' : isSecondary ? 'var(--text-amber)' : isDestructive ? 'var(--color-input-error)' : 'var(--text-default)',
                   fontWeight:  isPrimary || isSecondary ? 600 : 400,
                   fontFamily:  'var(--font-ui)',
                 }}

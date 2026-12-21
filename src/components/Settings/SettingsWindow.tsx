@@ -5,9 +5,10 @@ import { useStore } from '../../store'
 import { t } from '../../utils/i18n'
 import Tooltip from '../Tooltip'
 import OrfeoMark from '../OrfeoMark'
+import { DragGrip, ResizeGrip } from '../DragGrip'
 import LicensesLink from '../LicensesLink'
-import { GROUPS, SETTINGS, type SettingId } from './catalog'
-import { searchSettings, CARD_GAP } from './search'
+import { GROUPS, SETTINGS, type GroupInfo, type SettingId } from './catalog'
+import { searchSettings, MIN_CARD_WIDTH, CARD_GAP } from './search'
 import { SettingCard } from './SettingCard'
 import { UpdateButton, RateButton, DevModeBadge } from './controls'
 import { GROUP_ICONS } from './groupIcons'
@@ -38,6 +39,22 @@ const inOrder = (ids: SettingId[], stack?: SettingId[][]) => {
   const flat = stack.flat()
   return [...flat, ...ids.filter(id => !flat.includes(id))]
 }
+// An untabbed group: cards side by side when they fit, stacked when narrow;
+// the group's `wide` cards sit under them at full width.
+function GroupCards({ g }: { g: GroupInfo }) {
+  const ids = SETTINGS.filter(s => s.group === g.id).map(s => s.id)
+  if (!g.wide?.length) return <CardStack ids={inOrder(ids, g.stack)} />
+  const wide = new Set(g.wide)
+  const rest = inOrder(ids.filter(id => !wide.has(id)), g.stack)
+  return (
+    <div style={{ display: 'grid', gap: CARD_GAP }}>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${MIN_CARD_WIDTH}px), 1fr))`, gap: CARD_GAP, alignItems: 'stretch' }}>
+        {rest.map(id => <SettingCard key={id} id={id} />)}
+      </div>
+      {g.wide.filter(id => ids.includes(id)).map(id => <SettingCard key={id} id={id} />)}
+    </div>
+  )
+}
 
 export default function SettingsWindow() {
   const open = useStore(s => s.settingsWindowOpen)
@@ -45,7 +62,11 @@ export default function SettingsWindow() {
   const [query, setQuery] = useState('')
   // Tab within a tabbed group — back to the first tab whenever the group changes
   const [tab, setTab] = useState(0)
-  useEffect(() => { setTab(0) }, [group, open])
+  const wantTab = useStore(s => s.settingsWindowTab)
+  useEffect(() => {
+    const tabs = (SHOWN_GROUPS.find(x => x.id === group) ?? SHOWN_GROUPS[0]).tabs ?? []
+    setTab(Math.max(0, tabs.findIndex(tb => tb.key && tb.key === wantTab)))
+  }, [group, open, wantTab])
   const contentRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   // ── Where the window sits and how big it is (utils/settingsFrame.ts). Moved
@@ -124,6 +145,7 @@ export default function SettingsWindow() {
         <div onMouseDown={startDrag} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 320px) minmax(0, 1fr)', alignItems: 'center',
           gap: 12, padding: '10px 14px', borderBottom: '1px solid var(--border2)', background: 'var(--bg-modal-header)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <DragGrip />
             <OrfeoMark height={18} />
             <span style={{ fontSize: 'var(--text-lg)', color: 'var(--text-default)', fontWeight: 600 }}>{t`Settings`}</span>
           </div>
@@ -176,11 +198,11 @@ export default function SettingsWindow() {
               {results === null ? (
                 <>
                   <p style={{ margin: '0 0 10px', fontSize: 'var(--text-lg)', color: 'var(--text-default)', lineHeight: 1.45, fontFamily: 'var(--font-ui)' }}>{g.intro}</p>
-                  {g.tabs ? (
+                  {(() => { const tabs = g.tabs; return tabs && tabs.length > 1 ? (
                     <>
                       <div role="tablist" aria-label={g.name} style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 10, borderBottom: '1px solid var(--border2)' }}>
-                        {g.tabs.map((tb, i) => {
-                          const on = i === Math.min(tab, g.tabs!.length - 1)
+                        {tabs.map((tb, i) => {
+                          const on = i === Math.min(tab, tabs.length - 1)
                           return (
                             <button key={tb.name} role="tab" aria-selected={on} onClick={() => setTab(i)}
                               style={{ padding: '7px 14px', marginBottom: -1, background: 'none', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0,
@@ -193,10 +215,10 @@ export default function SettingsWindow() {
                             </button>
                           )
                         })}
-                        {(() => { const Aside = TAB_ASIDES[g.tabs![Math.min(tab, g.tabs!.length - 1)].aside ?? '']; return Aside ? <div style={{ marginLeft: 'auto', paddingBottom: 2 }}><Aside /></div> : null })()}
+                        {(() => { const Aside = TAB_ASIDES[tabs[Math.min(tab, tabs.length - 1)].aside ?? '']; return Aside ? <div style={{ marginLeft: 'auto', paddingBottom: 2 }}><Aside /></div> : null })()}
                       </div>
                       {(() => {
-                        const tb = g.tabs![Math.min(tab, g.tabs!.length - 1)]
+                        const tb = tabs[Math.min(tab, tabs.length - 1)]
                         return (
                           <>
                             <CardStack ids={[...inOrder(tb.ids, tb.stack), ...(tb.wide ?? [])]} />
@@ -204,9 +226,12 @@ export default function SettingsWindow() {
                         )
                       })()}
                     </>
+                  ) : tabs?.length === 1 ? (
+                    // one tab left to show: its cards, no tab bar
+                    <CardStack ids={[...inOrder(tabs[0].ids, tabs[0].stack), ...(tabs[0].wide ?? [])]} />
                   ) : (
-                    <CardStack ids={inOrder(SETTINGS.filter(s => s.group === g.id).map(s => s.id), g.stack)} />
-                  )}
+                    <GroupCards g={g} />
+                  ) })()}
                 </>
               ) : results.length === 0 ? (
                 <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', fontFamily: 'var(--font-ui)' }}>{t`No settings match “${query.trim()}”.`}</p>
@@ -232,10 +257,7 @@ export default function SettingsWindow() {
         </div>
       </div>
       {/* edges and corners to resize by, and a small grip as a hint */}
-      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden
-        style={{ position: 'absolute', right: 5, bottom: 5, pointerEvents: 'none', color: 'var(--text-dimmest)' }}>
-        <path d="M9 3 3 9M9 7 7 9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-      </svg>
+      <ResizeGrip />
       {RESIZE_EDGES.map(edge => (
         <div key={edge} onMouseDown={startResize(edge)} onDoubleClick={resetFrame} aria-hidden
           style={{ position: 'absolute', cursor: RESIZE_CURSOR[edge], ...RESIZE_HANDLE[edge] }} />

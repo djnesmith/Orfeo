@@ -1,5 +1,22 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import TopBar from './components/Transport/TopBar'
+import PracticeTopBar from './components/Practice/PracticeTopBar'
+import PracticeStrip from './components/Practice/PracticeStrip'
+import ListenPanel from './components/Practice/ListenPanel'
+import SessionPanel from './components/Practice/SessionPanel'
+import PracticePickSong from './components/Practice/PracticePickSong'
+import PracticeTrialCard from './components/Practice/PracticeTrialCard'
+import FirstLessonNotice from './components/Practice/FirstLessonNotice'
+import ScoreView from './components/Practice/ScoreView'
+import './practice/listen'      // Orfeo listens in practice mode
+import { useMovedSongs } from './hooks/useMovedSongs'
+import './practice/practiceMovesSync'   // Hands apart and Octave in move the notes while practising
+import './practice/waiting'     // the song waits for your notes
+import './practice/session'     // every take kept, and how it went in words
+import './practice/keyFingers'  // your fingering on the keyboard
+import './practice/practiceLights'  // a lighted keyboard: the notes you play next
+import './practice/devPlay'     // Dev Tools: playing without a keyboard
+import { usePractice } from './practice/practiceMode'
 import PianoRoll from './components/PianoRoll/PianoRoll'
 import Keyboard from './components/Keyboard/Keyboard'
 import KeyboardControls from './components/Keyboard/KeyboardControls'
@@ -69,11 +86,16 @@ export default function App() {
   useUpdateService()
   useSoundfontService()
   useSupportNoteService()
+  useMovedSongs()   // tags, queue and stars follow songs moved outside Orfeo
   const midi = useStore((s) => s.midi)
   // 25 / 37 / 49 keys always float; 61 / 73 / 88 keep the docked or floating choice
   const keyboardMode = useStore((s) => keyboardFloats(s) ? 'floating' : 'docked')
   const appTheme = useStore((s) => s.appTheme)
   const presentationMode = useStore((s) => s.presentationMode)
+  const practicing = usePractice((s) => s.active)
+  const scoreView = usePractice((s) => s.active && s.view === 'score')
+  // Split: the score above, the piano roll below it (by the keyboard), half and half
+  const splitView = usePractice((s) => s.active && s.view === 'split')
   const noteEditorActive = useStore((s) => s.noteEditorActive)
   const { openFile } = useMidiFile()
   const { play, pause, stop } = usePlayback()
@@ -539,7 +561,11 @@ export default function App() {
 
       {/* ── Presentation Mode: TopBar slides in from top on hover ─────────────
           In normal mode TopBar is in-flow; in PM it becomes a fixed overlay. ── */}
-      {presentationMode ? (
+      <FirstLessonNotice />
+      {practicing ? (
+        // ── Practice mode: its own narrow top bar, nothing else around the roll ──
+        <><PracticeTopBar /><PracticePickSong /><ListenPanel /><SessionPanel /><PracticeTrialCard /></>
+      ) : presentationMode ? (
         <>
           {/* Hover zone — 8px strip at top edge that reveals the header ────── */}
           <div
@@ -589,17 +615,21 @@ export default function App() {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
-        {!presentationMode && <SettingsPanel />}
+        {!presentationMode && !practicing && <SettingsPanel />}
         <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, overflow: 'hidden' }}>
+          {/* (always in this place, so the piano roll below never starts again when the view changes) */}
+          {midi && splitView ? <div data-score-area style={{ flex: 1, minHeight: 0, position: 'relative' }}><ScoreView /></div> : null}
           <div data-piano-roll-area style={{ flex: 1, minHeight: 0, position: 'relative', paddingTop: 6 }}>
             {midi ? <PianoRoll /> : <EmptyState />}
+            {midi && scoreView && <ScoreView />}
             <CountInOverlay />
           </div>
           <SmallKeyboardSpace />
+          {practicing && <PracticeStrip />}
           {keyboardMode === 'docked' && <Keyboard />}
-          {keyboardMode === 'docked' && <KeyboardControls />}
+          {keyboardMode === 'docked' && !practicing && <KeyboardControls />}
         </div>
-        {!presentationMode && <TrackPanel />}
+        {!presentationMode && !practicing && <TrackPanel />}
 
         {/* ── Drag-over highlight overlay — pointer-events none so it doesn't ─
             block any child interaction; visible only while dragging ── */}
@@ -691,6 +721,7 @@ export default function App() {
           on every open makes every local useState re-seed fresh from NES, which is what every
           consumer already assumed. ── */}
       {noteEditorActive && <NoteEditorToolbar />}
+      {/* Edit the lesson: Save / Cancel with the song's tempo and key (practice/lessonEdit.ts) */}
 
       {/* ── Confirm Dialog — themed replace for all native confirm/messageBox popups ── */}
       <ConfirmDialogHost />

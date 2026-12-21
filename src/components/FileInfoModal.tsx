@@ -5,9 +5,10 @@
 // (inline, staged locally); Save commits one real rename on disk.
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { X, ArrowLeftRight, ChevronDown, Save, FolderOpen, Timer, Copy } from 'lucide-react'
+import { X, ArrowLeftRight, ChevronDown, Save, FolderOpen, Timer, Copy, Piano } from 'lucide-react'
 import { useStore } from '../store'
 import OrfeoMark from './OrfeoMark'
+import { DragGrip } from './DragGrip'
 import Tooltip from './Tooltip'
 import { t } from '../utils/i18n'
 import { likelySameSong, matchSongs, SAME_SONG } from '../utils/copyBars'
@@ -20,6 +21,12 @@ import { modalCloseButtonStyle, modalCloseButtonHoverColor, modalCloseButtonIdle
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { fileHasLyrics } from '../utils/lyricsCheck'
 import { TagPill } from './SettingsPanel/LibraryTags'
+import { PracticeProgressSummary } from './Practice/PracticeProgress'
+import { trySongInPractice, keyboardConnected } from '../practice/practiceMode'
+import { Midi } from '@tonejs/midi'
+import { arrangedIn } from '../practice/arrangedMark'
+import { isOrfeoVersionBase } from '../utils/orfeoVersioning'
+import { openSongByPath } from '../utils/queueControl'
 
 interface FileLogEvent { type: string; timestamp: number; summary: string }
 interface FileVersion { name: string; path: string; version: number; mtime: number }
@@ -68,6 +75,7 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
   const noteNaming   = useStore((s) => s.noteNaming)
   const accidentals  = useStore((s) => s.accidentals)
   const noteEditorActive = useStore((s) => s.noteEditorActive)
+  const practiceOn = useStore((s) => s.practiceModeEnabled)
 
   // ── Copy bars: other files with this song's notes. null = list closed ──────
   const [otherVersions, setOtherVersions] = useState<OtherVersion[] | 'checking' | null>(null)
@@ -77,6 +85,8 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
   const [currentName, setCurrentName] = useState(fileName)
   const [meta, setMeta] = useState<MidiFileMetadata | null>(null)
   const [hasLyrics, setHasLyrics] = useState<boolean | null>(null)  // null: not a MIDI file
+  // an Orfeo version (_ORFEO_vN): rebuilt easier / with the tune, or your own; and its original
+  const [version, setVersion] = useState<{ kind: 'easier' | 'tune' | 'yours'; from: string; original: string | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -186,7 +196,7 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
 
   useEffect(() => {
     let cancelled = false
-    setMeta(null); setError(null)
+    setMeta(null); setError(null); setVersion(null)
     ;(async () => {
       try {
         const result = await window.electronAPI.loadMidiFromPath(currentPath)
@@ -197,6 +207,13 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
           setMeta(parsed)
           // read from the file itself, whatever Settings › Show files with lyrics says
           setHasLyrics(/\.(mid|midi|kar)$/i.test(currentPath) ? fileHasLyrics(buffer) : null)
+          if (isOrfeoVersionBase(currentName.replace(/\.midi?$/i, ''))) void (async () => {
+            let mark: ReturnType<typeof arrangedIn> = null
+            try { mark = arrangedIn((new Midi(new Uint8Array(buffer)).header as any).meta) } catch {}
+            const original = await window.electronAPI.originalOf(currentPath).catch(() => null)
+            const from = (original ?? mark?.original ?? '').split(/[\\/]/).pop() ?? ''
+            if (!cancelled) setVersion({ kind: mark?.mode ?? 'yours', from, original })
+          })()
           setArtistDraft(parsed.artist ?? '')
           setSongDraft(parsed.song ?? '')
         }
@@ -272,15 +289,36 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
 
   // This song's tags, kept by Orfeo (right-click › Tag in the Library)
   const songTags = useStore(s => s.songTags[currentPath])
-  const rows: { label: string; value: string; node?: ReactNode }[] = meta ? [
+  // two to a line (wider than tall, like the other windows); `wide` has a line of its own
+  const rows: { label: string; value: string; node?: ReactNode; wide?: boolean }[] = meta ? [
     { label: t`Key`, value: formatKeyOrDash(meta.key, noteNaming, accidentals) },
     { label: t`BPM`, value: String(meta.bpm) },
     { label: t`Time`, value: meta.timeSignature },
     { label: t`Tracks`, value: String(meta.trackCount) },
-    { label: t`Copyright`, value: meta.copyright ?? '—' },
     { label: t`Lyrics`, value: hasLyrics === null ? '—' : hasLyrics ? t`Yes` : t`No` },
     { label: t`Tags`, value: songTags?.length ? songTags.join(', ') : '—',
       node: songTags?.length ? <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{songTags.map(tag => <TagPill key={tag} label={tag} />)}</span> : undefined },
+    ...(version ? [{
+      label: t`Version`, wide: true,
+      value: version.kind === 'easier' ? t`Simple piano` : version.kind === 'tune' ? t`Melody on top` : t`Your version`,
+      node: (
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            title={version.original ?? undefined}>
+            {version.kind === 'easier' ? t`Simple piano` : version.kind === 'tune' ? t`Melody on top` : t`Your version`}
+            {version.from ? (version.kind === 'yours' ? t`, of ${version.from}` : t`, arranged from ${version.from}`) : ''}
+            {!version.original ? t` (the original isn't where it was)` : ''}
+          </span>
+          {version.original && (
+            <button onClick={() => { const o = version.original!; onClose(); void openSongByPath(o) }}
+              style={{ flexShrink: 0, background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 10, fontFamily: 'var(--font-ui)', color: 'var(--text-amber)' }}>
+              {t`Open the original`}
+            </button>
+          )}
+        </span>
+      ),
+    }] : []),
+    { label: t`Copyright`, value: meta.copyright ?? '—', wide: true },
   ] : []
 
   return createPortal(
@@ -300,13 +338,14 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
         className="orfeo-modal-glow app-no-drag"
         style={{
           background: 'var(--bg-modal)', border: '1px solid var(--border2)',
-          borderRadius: 'var(--radius-lg)', padding: '16px 18px', width: 360,
+          borderRadius: 'var(--radius-lg)', padding: '16px 18px', width: 'min(640px, calc(100vw - 32px))', boxSizing: 'border-box',
           '--_modal-shadow': 'var(--elevation-modal)',
           ...(pos ? { position: 'fixed', left: pos.x, top: pos.y } : {}),
         } as CSSProperties}
         onMouseDown={e => e.stopPropagation()}
       >
         <div onMouseDown={startDrag} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 12, cursor: 'grab' }}>
+          <DragGrip />
           <OrfeoMark height={22} />
           <span style={{
             flex: 1, minWidth: 0, fontFamily: 'var(--font-mono)', fontSize: 14,
@@ -460,8 +499,10 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
               </button>
             </div>
 
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 24 }}>
             {rows.map(row => (
               <div key={row.label} style={{
+                gridColumn: row.wide ? '1 / -1' : undefined,
                 display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', minHeight: 24, boxSizing: 'border-box',
                 borderTop: '1px solid var(--border-row)',
               }}>
@@ -477,8 +518,9 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
                 </span>
               </div>
             ))}
+            </div>
 
-            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 10 }}>
               <button
                 onClick={handleSaveRename}
                 disabled={!dirty || saving}
@@ -506,7 +548,7 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
                 <FolderOpen size={13} /> {t`Show in folder`}
               </button>
             </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 8 }}>
             <Tooltip
               title={t`Rebuild tempo`}
               description={noteEditorActive
@@ -556,6 +598,27 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
               </button>
             </Tooltip>
             </div>
+            {practiceOn && (
+              <Tooltip
+                title={t`Try it in practice mode`}
+                description={keyboardConnected() ? t`Opens the song in practice mode: a lesson as usual, any other song as it is, with Orfeo's guess at the hands.` : t`Connect a keyboard to practise.`}
+                placement="top"
+                wrapperStyle={{ display: 'block', marginTop: 8 }}
+              >
+                <button
+                  disabled={!keyboardConnected()}
+                  onClick={() => { onClose(); void trySongInPractice(currentPath) }}
+                  style={{
+                    width: '100%', padding: '6px 0', borderRadius: 'var(--radius-md)',
+                    background: 'var(--accent-amber-subtle)', border: '1px solid var(--accent-amber-strong)', color: 'var(--text-amber)',
+                    fontSize: 'var(--text-sm)', fontWeight: 600, cursor: keyboardConnected() ? 'pointer' : 'default', opacity: keyboardConnected() ? 1 : 0.4,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                  }}
+                >
+                  <Piano size={13} /> {t`Try it in practice mode`}
+                </button>
+              </Tooltip>
+            )}
 
             {otherVersions !== null && (
               <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -596,6 +659,8 @@ export default function FileInfoModal({ filePath, fileName, onClose, onRenamed, 
           </div>
         )}
 
+        {/* ── Practice mode (2.0, dev mode until then): how the song has come along ── */}
+        {meta && <PracticeProgressSummary path={currentPath} />}
         {/* ── Orfeo History — real edits (Playback Editor, Note Editor, tempo/
             key, mixer saves) are embedded directly in the .mid file as
             ORFEO_HISTORY text meta-events, so they travel with the file

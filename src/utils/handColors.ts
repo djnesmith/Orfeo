@@ -22,6 +22,14 @@ export function isHomogeneousHandTrack(notes: { hand?: Hand }[]): boolean {
   return true
 }
 
+/** The colour that stands for a whole track (Tracks panel, Mixer): the one its
+ *  notes have on the roll. A left- or right-hand track shows its hand's colour,
+ *  any other its own */
+export function trackColorAsDrawn(color: string, notes: { hand?: Hand }[] | undefined, hands = { lh: HAND_LH_CSS, rh: HAND_RH_CSS }): string {
+  if (!notes?.length || !isHomogeneousHandTrack(notes)) return color
+  return notes[0].hand === 'L' ? hands.lh : hands.rh
+}
+
 export function resolveHandAwareColor(
   note: { hand?: Hand },
   defaultColor: string,
@@ -32,4 +40,13 @@ export function resolveHandAwareColor(
     return note.hand === 'L' ? HAND_LH_CSS : HAND_RH_CSS
   }
   return defaultColor
+}
+
+// Practice mode: your part shows the hand it asks you to play (25. 11.). A
+// part that holds both hands (a one-track piano tried as it is) shows each
+// note's own hand, as the keys light it: the roll and the keyboard never
+// disagree (3. 12., the user saw all blue falling notes over pink and blue keys).
+export function practicePartHand(partHand: Hand | undefined, note: { hand?: Hand }, oneHandTrack: boolean): Hand | undefined {
+  if (!partHand) return undefined
+  return oneHandTrack || !note.hand ? partHand : note.hand
 }

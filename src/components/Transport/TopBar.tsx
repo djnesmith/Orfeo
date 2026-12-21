@@ -1,8 +1,8 @@
-import { useCallback, useRef, useEffect, useState } from 'react'
+import { useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react'
 import {
   Play, Pause, SkipBack, SkipForward, Repeat,
   FolderOpen, RotateCcw, ChevronUp, ChevronDown, Check,
-  Rewind, FastForward,
+  Rewind, FastForward, Settings,
 } from 'lucide-react'
 import { useStore } from '../../store'
 import { usePlayback } from '../../hooks/usePlayback'
@@ -23,6 +23,7 @@ import { stepDisplayedBpm, typedBpm, speedPercent, stepSpeed, typedSpeed } from 
 import { isCountingIn, cancelCountIn } from '../../utils/countInRunner'
 import { ContextMenu, ContextMenuItem, ContextMenuDivider, useMenuDismiss } from '../ContextMenu'
 import { t } from '../../utils/i18n'
+import { songTitle, versionWords } from '../../utils/songTitle'
 import { useMidiSettings } from '../../store/midiSettings'
 import { shortName } from '../../utils/midiDeviceNames'
 import { confirmSongAway } from '../../utils/unsavedPrompt'
@@ -48,7 +49,7 @@ const SKIP_SECS = 5
 // non-Windows build).
 const OVERLAY_INSET_FALLBACK = 174
 
-function useTitlebarOverlayInset(): number {
+export function useTitlebarOverlayInset(): number {
   const [inset, setInset] = useState(OVERLAY_INSET_FALLBACK)
 
   useEffect(() => {
@@ -65,6 +66,60 @@ function useTitlebarOverlayInset(): number {
   }, [])
 
   return inset
+}
+
+// ── Under the logo: Settings, always, then Language when it's switched on.
+// Settings is first so it never moves when Language comes or goes. The row
+// takes no room of its own (no height, no width), so the logo, the open-file
+// button and everything after them stay put whether Language shows or not;
+// the labels run on under the open-file button. ─────────────────────────────
+// Kept at the foot of the top bar however tall the bar is (the loop row makes it
+// taller and moves the logo down): measured, and moved whenever the bar changes.
+const LOGO_TOOLS_FOOT = 9   // px between the labels and the bar's bottom edge
+function LogoTools() {
+  const rowRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const row = rowRef.current
+    const bar = row?.closest('.topbar-scroll')?.parentElement
+    if (!row || !bar) return
+    const scroll = row.closest('.topbar-scroll') as HTMLElement
+    let top = 28
+    const place = () => {
+      const btn = row.querySelector('button')
+      if (!btn) return
+      // the scrolling row keeps room below itself for the labels (and the
+      // tempo-warning dot): down to the bar's bottom edge, however tall the bar
+      const pad = parseFloat(scroll.style.paddingBottom) || 0
+      const room = Math.max(38, Math.floor(bar.getBoundingClientRect().bottom - (scroll.getBoundingClientRect().bottom - pad)))
+      if (room !== pad) { scroll.style.paddingBottom = `${room}px`; scroll.style.marginBottom = `${-room}px` }
+      const delta = bar.getBoundingClientRect().bottom - LOGO_TOOLS_FOOT - btn.getBoundingClientRect().bottom
+      if (Math.abs(delta) < 0.5) return
+      top += delta
+      // the row still takes no height: what goes on top comes off below
+      row.style.marginTop = `${top}px`
+      row.style.marginBottom = `${-top - 1}px`
+    }
+    place()
+    const ro = new ResizeObserver(place)
+    ro.observe(bar)
+    if (row.parentElement) ro.observe(row.parentElement)
+    return () => ro.disconnect()
+  }, [])
+  return (
+    // at the foot of the top bar, a clear gap under the version (6. 12., the user)
+    <div ref={rowRef} style={{ height: 0, width: 0, marginTop: 28, marginBottom: -29, display: 'flex', alignItems: 'center', gap: 14, whiteSpace: 'nowrap', overflow: 'visible' }}>
+      <Tooltip title={t`Settings (Ctrl+,)`} description={t`Every option in Orfeo, in one window.`} placement="bottom">
+        <button className="app-no-drag" aria-label={t`Settings`} onClick={() => useStore.getState().openSettingsWindow()}
+          style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--text-inactive)', transition: 'color 0.15s' }}
+          onMouseEnter={e => e.currentTarget.style.color = 'var(--text-amber)'}
+          onMouseLeave={e => e.currentTarget.style.color = 'var(--text-inactive)'}>
+          <Settings size={15} strokeWidth={1.5} style={{ color: 'var(--text-amber)', flexShrink: 0 }} />
+          <span style={{ fontSize: 9, textTransform: 'uppercase', letterSpacing: '0.1em', fontFamily: 'var(--font-mono)', lineHeight: 1 }}>{t`Settings`}</span>
+        </button>
+      </Tooltip>
+      <LanguageSwitcher />
+    </div>
+  )
 }
 
 export default function TopBar() {
@@ -163,28 +218,6 @@ export default function TopBar() {
   const duration = midi?.duration ?? 0
   const isTempoChanged = !!midi && bpm !== originalBpm
   const displayKey = detectedKey ? formatKey(detectedKey, noteNaming, accidentals) : '—'
-
-  // ── Nudge: region selected but loop not yet activated (regardless of strip visibility) ──
-  const nudgeLoop = !!midi && loopStart !== null && loopEnd !== null && !loopRegionActive
-
-  // ── Loop button tooltip — context-aware based on region state ─────────────
-  const loopStartBar = loopStart !== null ? (() => {
-    let bar = 1
-    for (let i = 0; i < barStarts.length; i++) { if (barStarts[i] <= loopStart) bar = i + 1 }
-    return bar
-  })() : null
-  const loopEndBar = (loopEnd !== null && loopStartBar !== null) ? (() => {
-    let rawBar = 1
-    for (let i = 0; i < barStarts.length; i++) { if (barStarts[i] <= loopEnd) rawBar = i + 1 }
-    const pastLastBarStart = barStarts.length === 0 || loopEnd > barStarts[barStarts.length - 1] + 0.001
-    return Math.max(loopStartBar, pastLastBarStart ? rawBar : rawBar - 1)
-  })() : null
-  const loopTooltipTitle = loopStart !== null
-    ? (loopRegionActive ? t`Looping bars ${loopStartBar}–${loopEndBar}` : t`Loop bars ${loopStartBar}–${loopEndBar}`)
-    : t`Loop song or section`
-  const loopTooltipDesc = loopStart !== null
-    ? (loopRegionActive ? t`Click to disable looping.` : t`Click to enable looping.`)
-    : t`Click to loop the entire song, or Alt+Click & drag mouse on the piano roll to select a specific region.`
 
   // ── Live BPM — reads current tempo from _tempoMap so rubato files update ─
   const rawTempoMap = (midi as any)?._tempoMap as { bpm: number; time: number }[] | undefined
@@ -299,7 +332,7 @@ transpose, and playback to defaults.`} placement="bottom">
               </span>
             </span>
           </Tooltip>
-          <LanguageSwitcher />
+          <LogoTools />
         </div>
         <Tooltip title={t`Open a file (Ctrl+O)`} description={t`Loads a supported file from
 disk to start a new session.`} placement="bottom">
@@ -337,8 +370,13 @@ Right-click to show it as a speed in percent.`}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             onContextMenu={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setTempoMenu({ x: r.left, y: r.bottom + 6 }) }}>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
-              {/* the unit sits in the label, so the number keeps one width in both modes */}
-              <span style={{ color: 'var(--text-muted)', fontSize: 9, textTransform: 'uppercase', letterSpacing: '0.1em', fontFamily: 'var(--font-mono)', lineHeight: 1 }}>{asPercent ? t`SPEED %` : t`BPM`}</span>
+              {/* the unit sits in the label, so the number keeps one width in both modes;
+                  both words are stacked in one cell (only the current one seen), so the
+                  label keeps the wider one's room and BPM ↔ % never moves what's beside it */}
+              <span style={{ display: 'inline-grid', color: 'var(--text-muted)', fontSize: 9, textTransform: 'uppercase', letterSpacing: '0.1em', fontFamily: 'var(--font-mono)', lineHeight: 1 }}>
+                <span aria-hidden={asPercent} style={{ gridArea: '1 / 1', whiteSpace: 'nowrap', visibility: asPercent ? 'hidden' : 'visible' }}>{t`BPM`}</span>
+                <span aria-hidden={!asPercent} style={{ gridArea: '1 / 1', whiteSpace: 'nowrap', visibility: asPercent ? 'visible' : 'hidden' }}>{t`SPEED %`}</span>
+              </span>
               <span style={{ color: 'var(--text-muted)', fontSize: 9, textTransform: 'uppercase', letterSpacing: '0.1em', fontFamily: 'var(--font-mono)', lineHeight: 1 }}>{t`TEMPO`}</span>
             </div>
             <BpmValue
@@ -462,8 +500,11 @@ by a semitone (max −12).`}><ChevronDown size={10} /></ArrowBtn>
             groups' top lines, now that all three groups share the same
             top-aligned start (see the grid's alignItems comment above). */}
         {midi?.fileName ? (
-          <span style={{ color: 'var(--text-default)', fontSize: 'var(--text-sm)', fontFamily: 'var(--font-ui)', lineHeight: '13px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 340 }}>
-            {midi.fileName.replace(/\.(mid|midi)$/i, '')}
+          // the song's name without Orfeo's "_ORFEO_v3" ending (5. 12. review): which
+          // version it is, in words, dimmed after it; the file's own name on hover
+          <span title={midi.fileName} style={{ color: 'var(--text-default)', fontSize: 'var(--text-sm)', fontFamily: 'var(--font-ui)', lineHeight: '13px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 340 }}>
+            {songTitle(midi.fileName)}
+            {versionWords(midi.fileName, midi._arranged) && <span style={{ color: 'var(--text-dim)' }}> · {versionWords(midi.fileName, midi._arranged)}</span>}
           </span>
         ) : (
           <span style={{ color: 'var(--text-default)', fontSize: 'var(--text-sm)', fontFamily: 'var(--font-ui)', lineHeight: '13px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 340 }}>
@@ -481,36 +522,7 @@ by a semitone (max −12).`}><ChevronDown size={10} /></ArrowBtn>
           </TBtn>
           <TBtn onClick={() => handleSkip(1)} disabled={!midi} title={t`Forward ${SKIP_SECS}s`} oneLine><FastForward size={15} strokeWidth={1.5} /></TBtn>
           <TBtn onClick={() => midi && seek(midi.duration)} disabled={!midi} title={t`Go to end`} oneLine><SkipForward size={16} strokeWidth={1.5} /></TBtn>
-          {/* position:relative wrapper so the "click to loop" label can be
-              position:absolute — it used to sit in normal flex flow as the
-              row's last child, so its appearing/disappearing changed the
-              row's total width, which shifted every button's position
-              (the row is horizontally centered as a block, so a width
-              change moves its center point). Absolute positioning removes
-              it from flow entirely — buttons never move regardless of
-              whether the label is showing. ── */}
-          <div data-tour="loop" style={{ position: 'relative', display: 'flex' }}>
-            <TBtn
-              onClick={() => {
-                const newActive = !loopRegionActive
-                setLoopRegionActive(newActive)
-                // Jump to loop start when activating with a selection, without forcing playback
-                if (newActive && loopStart !== null) seek(loopStart)
-              }}
-              disabled={!midi} active={loopRegionActive} blink={nudgeLoop} title={loopTooltipTitle} description={loopTooltipDesc}
-            ><Repeat size={13} strokeWidth={1.5} /></TBtn>
-            {nudgeLoop && (
-              <span style={{
-                position: 'absolute', left: '100%', top: '50%', transform: 'translateY(-50%)',
-                marginLeft: 4,
-                color: 'var(--text-amber)', fontSize: 9, fontFamily: 'var(--font-ui)',
-                whiteSpace: 'nowrap', letterSpacing: '0.04em',
-                opacity: 0.85, pointerEvents: 'none', userSelect: 'none',
-              }}>
-                {t`click to loop`}
-              </span>
-            )}
-          </div>
+          <LoopButton />
         </div>
         {/* Scrub + loop strip — shared column; width: min(100%, 400px) centers both at
             the same visual width as the old scrub content (34+6+320+6+34 = 400px).
@@ -738,11 +750,11 @@ and which note value counts as one beat.`}
   )
 }
 
-const METRO_MENU_WIDTH = 150
+export const METRO_MENU_WIDTH = 150
 
 // ── Tempo right-click: show the tempo in BPM or as a speed in percent (the
 // same choice as Settings › Playback › Tempo display, remembered). ─────────
-function TempoDisplayMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
+export function TempoDisplayMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const display = useStore((s) => s.tempoDisplay)
   useMenuDismiss(true, ref, onClose)
@@ -762,7 +774,7 @@ function TempoDisplayMenu({ x, y, onClose }: { x: number; y: number; onClose: ()
 
 // ── Metronome right-click — click volume (0–150%) and count-in (on/off +
 // 1–4 bars), both remembered between sessions. ───────────────────────────
-function MetronomeMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
+export function MetronomeMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const volume = useStore((s) => s.metronomeVolume)
   const setVolume = useStore((s) => s.setMetronomeVolume)
@@ -932,7 +944,7 @@ function DebugCopyItem({ idleLabel, logTag, buildText, onDone }: {
 // The number always takes three digits' room (monospace, right-aligned), so
 // 99 → 100, or BPM ↔ %, never moves anything beside it. Typing opens a box over
 // the same spot and size (a longer entry scrolls inside it), so nothing moves then either.
-function BpmValue({ shown, changed, disabled, onType, label }: {
+export function BpmValue({ shown, changed, disabled, onType, label }: {
   shown: string; changed: boolean; disabled: boolean; onType: (text: string) => void; label: string
 }) {
   const [draft, setDraft] = useState<string | null>(null)
@@ -975,7 +987,7 @@ function BpmValue({ shown, changed, disabled, onType, label }: {
 }
 
 // Long-press button: single click = +1, hold = accelerating repeat
-function LongPressArrow({ children, onStep, disabled, title, description }: {
+export function LongPressArrow({ children, onStep, disabled, title, description }: {
   children: React.ReactNode; onStep: () => void; disabled?: boolean; title?: string; description?: string
 }) {
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -1026,7 +1038,7 @@ function LongPressArrow({ children, onStep, disabled, title, description }: {
   return title ? <Tooltip title={title} description={description} placement="bottom">{button}</Tooltip> : button
 }
 
-function ArrowBtn({ children, onClick, disabled, title, description }: {
+export function ArrowBtn({ children, onClick, disabled, title, description }: {
   children: React.ReactNode; onClick?: () => void; disabled?: boolean; title?: string; description?: string
 }) {
   const button = (
@@ -1046,14 +1058,87 @@ function ArrowBtn({ children, onClick, disabled, title, description }: {
   return title ? <Tooltip title={title} description={description} placement="bottom">{button}</Tooltip> : button
 }
 
-function TBtn({ children, onClick, disabled, accent, active, blink, title, description, large, oneLine }: {
+// ── The loop button: the same in the main header and in practice mode's (the
+// user, 26. 11.: "exactly as in normal playback"). Blinks with "click to loop"
+// once a loop is drawn and not playing yet; switching it on goes to the loop's
+// start; with no loop drawn it loops the whole song. ─────────────────────────
+/** `hintBelow`: "click to loop" under the button (practice mode, where the time sits right beside it) */
+export function LoopButton({ hintBelow = false }: { hintBelow?: boolean }) {
+  const midi = useStore(s => s.midi)
+  const loopRegionActive = useStore(s => s.loopRegionActive)
+  const setLoopRegionActive = useStore(s => s.setLoopRegionActive)
+  const loopStart = useStore(s => s.loopStart)
+  const loopEnd = useStore(s => s.loopEnd)
+  const barStarts = useStore(s => s.barStarts)
+  const { seek } = usePlayback()
+  // ── Nudge: region selected but loop not yet activated (regardless of strip visibility) ──
+  const nudgeLoop = !!midi && loopStart !== null && loopEnd !== null && !loopRegionActive
+
+  // ── Loop button tooltip — context-aware based on region state ─────────────
+  const loopStartBar = loopStart !== null ? (() => {
+    let bar = 1
+    for (let i = 0; i < barStarts.length; i++) { if (barStarts[i] <= loopStart) bar = i + 1 }
+    return bar
+  })() : null
+  const loopEndBar = (loopEnd !== null && loopStartBar !== null) ? (() => {
+    let rawBar = 1
+    for (let i = 0; i < barStarts.length; i++) { if (barStarts[i] <= loopEnd) rawBar = i + 1 }
+    const pastLastBarStart = barStarts.length === 0 || loopEnd > barStarts[barStarts.length - 1] + 0.001
+    return Math.max(loopStartBar, pastLastBarStart ? rawBar : rawBar - 1)
+  })() : null
+  const loopTooltipTitle = loopStart !== null
+    ? (loopRegionActive ? t`Looping bars ${loopStartBar}–${loopEndBar}` : t`Loop bars ${loopStartBar}–${loopEndBar}`)
+    : t`Loop song or section`
+  const loopTooltipDesc = loopStart !== null
+    ? (loopRegionActive ? t`Click to disable looping.` : t`Click to enable looping.`)
+    : t`Click to loop the entire song, or Alt+Click & drag mouse on the piano roll to select a specific region.`
+
+  return (
+    <>
+      {/* position:relative wrapper so the "click to loop" label can be
+          position:absolute — it used to sit in normal flex flow as the
+          row's last child, so its appearing/disappearing changed the
+          row's total width, which shifted every button's position
+          (the row is horizontally centered as a block, so a width
+          change moves its center point). Absolute positioning removes
+          it from flow entirely — buttons never move regardless of
+          whether the label is showing. ── */}
+      <div data-tour="loop" style={{ position: 'relative', display: 'flex' }}>
+        <TBtn
+          onClick={() => {
+            const newActive = !loopRegionActive
+            setLoopRegionActive(newActive)
+            // Jump to loop start when activating with a selection, without forcing playback
+            if (newActive && loopStart !== null) seek(loopStart)
+          }}
+          disabled={!midi} active={loopRegionActive} blink={nudgeLoop} title={loopTooltipTitle} description={loopTooltipDesc}
+        ><Repeat size={13} strokeWidth={1.5} /></TBtn>
+        {nudgeLoop && (
+          <span style={{
+            position: 'absolute',
+            ...(hintBelow
+              ? { left: '50%', top: '100%', transform: 'translateX(-50%)', marginTop: 1 }
+              : { left: '100%', top: '50%', transform: 'translateY(-50%)', marginLeft: 4 }),
+            color: 'var(--text-amber)', fontSize: 9, fontFamily: 'var(--font-ui)',
+            whiteSpace: 'nowrap', letterSpacing: '0.04em',
+            opacity: 0.85, pointerEvents: 'none', userSelect: 'none',
+          }}>
+            {t`click to loop`}
+          </span>
+        )}
+      </div>
+    </>
+  )
+}
+
+export function TBtn({ children, onClick, disabled, accent, active, blink, title, description, large, oneLine }: {
   children: React.ReactNode; onClick?: () => void; disabled?: boolean
   accent?: boolean; active?: boolean; blink?: boolean; title?: string; description?: string; large?: boolean; oneLine?: boolean
 }) {
   const sz = large ? 46 : 32
   const isAmber = active || accent || blink
   const button = (
-    <button onClick={onClick} disabled={disabled}
+    <button onClick={onClick} disabled={disabled} aria-label={title}
       className={blink ? 'loop-nudge-blink' : undefined}
       style={{
         width: sz, height: sz,

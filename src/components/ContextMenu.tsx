@@ -14,6 +14,8 @@ export interface ContextMenuProps {
   minWidth?: number
   ariaLabel: string
   children: ReactNode
+  /** The menu's foot at y instead of its top: opens upwards (a bar at the bottom) */
+  up?: boolean
   /** Extra class on the menu's own (fixed-position) box — e.g. "app-no-drag"
    * when the caller sits inside an Electron `app-drag-region`. Applied here
    * rather than via a wrapping element so the menu, which is `position:
@@ -35,16 +37,36 @@ export function placeMenu(x: number, y: number, w: number, h: number, vw: number
   }
 }
 
+/** The same inside one part of the window, e.g. the piano roll: every entry stays
+ *  over it, never over the keyboard below (19. 12.: Join notes fell off the screen) */
+export function placeMenuIn(x: number, y: number, w: number, h: number, area: { left: number; top: number; right: number; bottom: number }, margin = 6): { left: number; top: number } {
+  const p = placeMenu(x - area.left, y - area.top, w, h, area.right - area.left, area.bottom - area.top, margin)
+  return { left: p.left + area.left, top: p.top + area.top }
+}
+
 export const ContextMenu = forwardRef<HTMLDivElement, ContextMenuProps>(function ContextMenu(
-  { x, y, minWidth = 160, ariaLabel, children, className }, ref,
+  { x, y, minWidth = 160, ariaLabel, children, className, up }, ref,
 ) {
   // measured before it's painted: a menu near the bottom of the window opens upwards
   const own = useRef<HTMLDivElement | null>(null)
   const [pos, setPos] = useState({ left: x, top: y })
   useLayoutEffect(() => {
     const el = own.current
-    if (el) setPos(placeMenu(x, y, el.offsetWidth, el.offsetHeight, window.innerWidth, window.innerHeight))
-  }, [x, y])
+    if (!el) return
+    const place = () => {
+      const next = placeMenu(x, up ? y - el.offsetHeight : y, el.offsetWidth, el.offsetHeight, window.innerWidth, window.innerHeight)
+      setPos(prev => prev.left === next.left && prev.top === next.top ? prev : next)
+    }
+    place()
+    // grown while open (Move to folder): it stays where it is, moved up only as far as it needs
+    const ro = new ResizeObserver(() => setPos(prev => {
+      const left = Math.max(8, Math.min(prev.left, window.innerWidth - 8 - el.offsetWidth)), top = Math.max(8, Math.min(prev.top, window.innerHeight - 8 - el.offsetHeight))
+      return prev.left === left && prev.top === top ? prev : { left, top }
+    }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [x, y, up])
+  useEffect(() => holdWindowDrag(), [])   // a click in the header closes it too
   const setRef = (el: HTMLDivElement | null) => {
     own.current = el
     if (typeof ref === 'function') ref(el)
@@ -58,7 +80,7 @@ export const ContextMenu = forwardRef<HTMLDivElement, ContextMenuProps>(function
       className={className ? `orfeo-modal-glow ${className}` : 'orfeo-modal-glow'}
       style={{
         position: 'fixed', top: pos.top, left: pos.left,
-        background: 'var(--bg-tooltip)', border: '1px solid var(--accent-amber-strong)',
+        background: 'linear-gradient(var(--bg-tooltip), var(--bg-tooltip)) var(--bg-modal)', border: '1px solid var(--accent-amber-strong)',
         borderRadius: 'var(--radius-md)',
         zIndex: 9500, minWidth, overflow: 'hidden', padding: '4px 0',
         '--_modal-shadow': 'var(--elevation-popover)',
@@ -74,26 +96,32 @@ export const ContextMenu = forwardRef<HTMLDivElement, ContextMenuProps>(function
 // mutated DOM style directly, identically, per item). Hover is real React
 // state here instead, and `danger` swaps the hover color to the same red
 // Delete already used, without every caller needing to know that token. ────
-export function ContextMenuItem({ onClick, disabled, danger, children }: {
+export function ContextMenuItem({ onClick, disabled, danger, on, height, children }: {
   onClick: () => void
   disabled?: boolean
   danger?: boolean
+  on?: boolean
+  height?: number
   children: ReactNode
 }) {
   const [hover, setHover] = useState(false)
   const active = hover && !disabled
+  const radio = on !== undefined
   return (
     <button
-      role="menuitem"
+      role={radio ? 'menuitemradio' : 'menuitem'}
+      aria-checked={radio ? !!on : undefined}
       onClick={onClick}
       disabled={disabled}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       style={{
         width: '100%', padding: '8px 14px',
+        ...(height !== undefined ? { height } : {}),
         background: active ? 'var(--bg-tile)' : 'none',
         border: 'none',
-        color: active ? (danger ? 'var(--status-protected)' : 'var(--text-amber)') : 'var(--text-default)',
+        color: active ? (danger ? 'var(--status-protected)' : 'var(--text-amber)') : on ? 'var(--text-amber)' : 'var(--text-default)',
+        fontWeight: on ? 600 : 400,
         fontSize: 'var(--text-xs)',
         textAlign: 'left', cursor: disabled ? 'default' : 'pointer',
         display: 'flex', alignItems: 'center', gap: 8,
@@ -106,18 +134,38 @@ export function ContextMenuItem({ onClick, disabled, danger, children }: {
   )
 }
 
-// ── Dismissal for menus that live in the top bar — clicks on its window-drag
-// area never reach the page at all, so besides outside-click / Esc / focus
-// loss the menu also closes shortly after the pointer leaves it. ─────────
-export function useMenuDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void) {
+// ── The header moves the window when dragged, so Windows keeps every press there for
+// itself and the page never hears of it: an open list didn't close from a click in
+// the header (20. 12., the user). While one is open the header takes clicks instead. ──
+let held = 0
+export function holdWindowDrag(): () => void {
+  held++
+  document.body.dataset.headerClicks = ''
+  let done = false
+  return () => { if (done) return; done = true; if (--held === 0) delete document.body.dataset.headerClicks }
+}
+
+// ── Dismissal for menus: a click outside (the header too), Esc, focus loss, and
+// shortly after the pointer leaves it. ─────────
+/** `onLeave`: also close shortly after the pointer leaves (right-click menus);
+ *  panels you work in (practice mode's) stay until a click outside or Esc.
+ *  `anchor`: the button that opened it, which closes it by itself when clicked.
+ *  `close` may be a new function on every draw: the listening goes on without a
+ *  break. (It used to start over each time, and in a bar that follows the song
+ *  that's every frame: clicks slipped through while playing. 20. 12., the user) */
+export function useMenuDismiss(open: boolean, ref: RefObject<HTMLElement | null>, onClose: () => void, onLeave = true, anchor: HTMLElement | null = null) {
+  const latest = useRef(onClose)
+  latest.current = onClose
   useEffect(() => {
     if (!open) return
+    const close = () => latest.current()
+    const letGo = holdWindowDrag()
     let leaveTimer: ReturnType<typeof setTimeout> | null = null
-    const onDown = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) close() }
+    const onDown = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node) && !anchor?.contains(e.target as Node)) close() }
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
     const onMove = (e: PointerEvent) => {
       if (ref.current?.contains(e.target as Node)) { if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = null } }
-      else if (!leaveTimer) leaveTimer = setTimeout(close, 900)
+      else if (onLeave && !leaveTimer) leaveTimer = setTimeout(close, 900)
     }
     const id = setTimeout(() => {
       window.addEventListener('pointerdown', onDown, true)
@@ -126,14 +174,14 @@ export function useMenuDismiss(open: boolean, ref: RefObject<HTMLElement | null>
       window.addEventListener('blur', close)
     }, 0)
     return () => {
+      letGo()
       clearTimeout(id); if (leaveTimer) clearTimeout(leaveTimer)
       window.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('pointermove', onMove, true)
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', close)
     }
-  // close is expected to be stable in intent; re-binding on identity is harmless
-  }, [open, ref, close])
+  }, [open, ref, onLeave, anchor])
 }
 
 export function ContextMenuDivider() {
@@ -142,7 +190,7 @@ export function ContextMenuDivider() {
 
 export function ContextMenuLabel({ children }: { children: ReactNode }) {
   return (
-    <div style={{ padding: '6px 14px 2px', fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+    <div style={{ padding: '6px 14px 2px', fontSize: 9, fontWeight: 600, color: 'var(--accent-amber-icon-dim)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
       {children}
     </div>
   )
