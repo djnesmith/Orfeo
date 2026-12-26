@@ -1,6 +1,6 @@
 # Orfeo on GitHub: downloads and traffic
 
-**Last updated: 25. 12. 2026 at 07:20** Ljubljana time (CET) · updates daily from 07:00
+**Last updated: 26. 12. 2026 at 07:18** Ljubljana time (CET) · updates daily from 07:00
 
 [djnesmith/Orfeo](https://github.com/djnesmith/Orfeo) · ★ 0 stars · 0 forks · 0 watching
 
@@ -45,13 +45,13 @@ Highlighted numbers are the ones closest to real people: downloads of the app an
 
 | Day | Windows installer | Windows portable | macOS | Linux | App starts | Page views | Unique visitors | Clones |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Sat 19 Dec | – | – | – | – | – | – | – | – |
 | Sun 20 Dec | – | – | – | – | – | – | – | – |
 | Mon 21 Dec | – | – | – | – | – | – | – | – |
 | Tue 22 Dec | – | – | – | – | – | – | – | – |
 | Wed 23 Dec | – | – | – | – | – | – | – | – |
 | Thu 24 Dec | – | – | – | – | – | – | – | – |
 | Fri 25 Dec | – | – | – | – | – | – | – | – |
+| Sat 26 Dec | – | – | – | – | – | – | – | – |
 
 Downloads per day start with the second day of tracking (they are the difference between two daily snapshots); views and clones go back 14 days before tracking started. Today's row is still growing.
 
