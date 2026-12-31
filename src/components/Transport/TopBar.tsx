@@ -15,6 +15,8 @@ import MidiIcon from '../MidiIcon'
 import VolumeKnob from '../VolumeKnob'
 import LoopRegionStrip from '../LoopRegionStrip'
 import Tooltip from '../Tooltip'
+import { PracticeBarButton } from '../Practice/PracticeButton'
+import { writeClipboard } from '../../utils/clipboard'
 import { TapTempoPad } from './TapTempoPad'
 import { LanguageSwitcher } from './LanguageSwitcher'
 import { TempoWarning } from './TempoWarning'
@@ -29,12 +31,14 @@ import { shortName } from '../../utils/midiDeviceNames'
 import { confirmSongAway } from '../../utils/unsavedPrompt'
 import { SaveBadge } from './SaveBadge'
 import { QueueButton } from './QueueButton'
+import { useUpright } from '../../hooks/useUpright'
 
 // NOTE: no more `C` shorthand object — every color below is a literal
 // `var(--token-name)` string written directly at its point of use, so the
 // token being referenced is visible right here in the JSX without having to
 // cross-reference a lookup table elsewhere in the file.
 const SKIP_SECS = 5
+const UPRIGHT_ROW = 62   // the second line of the bar in an upright window
 
 // ── Windows caption-button overlay inset — the real reserved width for the
 // native –/□/× buttons, read live from the Window Controls Overlay API
@@ -125,6 +129,7 @@ function LogoTools() {
 export default function TopBar() {
   useCurrentTempoTrust()
   const overlayInset = useTitlebarOverlayInset()
+  const upright = useUpright()
   const midi = useStore((s) => s.midi)
   const queueEnabled = useStore((s) => s.queueEnabled)
   const playbackState = useStore((s) => s.playbackState)
@@ -135,6 +140,7 @@ export default function TopBar() {
   // BPM, or speed in percent of the song's own tempo (Settings › Playback › Tempo display)
   const asPercent = useStore((s) => s.tempoDisplay === 'percent')
   const loopRegionEnabled  = useStore((s) => s.loopRegionEnabled)
+  const practiceButton = useStore((s) => s.practiceButtonEnabled && s.practiceModeEnabled)
   const loopRegionActive   = useStore((s) => s.loopRegionActive)
   const loopStart          = useStore((s) => s.loopStart)
   const loopEnd            = useStore((s) => s.loopEnd)
@@ -263,7 +269,8 @@ export default function TopBar() {
         // transport + scrub, ~87.5px measured) + 20px clearance below it,
         // before the piano roll. Grown by the same 24px the loop-region
         // strip adds when present, same as before. ───────────────────────
-        height: loopRegionEnabled ? 152 : 128,
+        // Upright: the play controls' line, then the rest below it.
+        height: (loopRegionEnabled ? 152 : 128) + (upright ? UPRIGHT_ROW : 0),
         background: 'var(--bg-deep)',
         borderBottom: 'none',
         // ── CSS Grid, three real minmax(0,1fr) columns (not 1fr auto 1fr —
@@ -276,7 +283,11 @@ export default function TopBar() {
         // exactly what let the ~400px-wide center block overlap the side
         // groups near the 900px documented minimum window width. ──────────
         display: 'grid',
-        gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)',
+        // A window taller than wide (an upright monitor) has no room for three
+        // side by side but height to spare: play controls on top over the whole
+        // width, the left and right groups on a line below them.
+        gridTemplateColumns: upright ? 'max-content minmax(0,1fr)' : 'minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)',
+        gridTemplateRows: upright ? `minmax(0,1fr) ${UPRIGHT_ROW + 14}px` : undefined,
         // ── Back to center — left (~39px) and right (~40px) vertically
         // center in the row like they always did. Only the center column
         // opts out (see its own `alignSelf:'flex-start'` below): its content
@@ -317,6 +328,7 @@ export default function TopBar() {
         // room below the row for the tempo-warning dot under the TAP pad and
         // the language icon — added inside and taken back outside, so nothing moves
         paddingBottom: 38, marginBottom: -38,
+        ...(upright && { gridRow: 2, gridColumn: 1, alignSelf: 'start' }),
       }}>
       {/* ── LOGO ── */}
       <div className="app-no-drag" style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0, paddingRight: 'var(--space-3)' }}>
@@ -494,6 +506,7 @@ by a semitone (max −12).`}><ChevronDown size={10} /></ArrowBtn>
       <div className="app-no-drag" style={{
         justifySelf: 'stretch', minWidth: 0, alignSelf: 'flex-start', marginTop: 20,
         display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5,
+        ...(upright && { gridRow: 1, gridColumn: '1 / -1' }),
       }}>
         {/* Filename — moved above the transport row so the center column's
             topmost line is comparably light (small text) to the left/right
@@ -512,7 +525,7 @@ by a semitone (max −12).`}><ChevronDown size={10} /></ArrowBtn>
           </span>
         )}
         {/* Transport */}
-        <div data-tour="transport" style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+        <div data-tour="transport" style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 2 }}>
           <TBtn onClick={stop} disabled={!midi} title={t`Go to start`} oneLine><SkipBack size={16} strokeWidth={1.5} /></TBtn>
           <TBtn onClick={() => handleSkip(-1)} disabled={!midi} title={t`Rewind ${SKIP_SECS}s`} oneLine><Rewind size={15} strokeWidth={1.5} /></TBtn>
           <TBtn onClick={handlePlayPause} disabled={!midi || (chordExplorerOpen && explorerPausesPlayback)} accent title={t`Play / Pause (Space)`} large oneLine>
@@ -522,7 +535,10 @@ by a semitone (max −12).`}><ChevronDown size={10} /></ArrowBtn>
           </TBtn>
           <TBtn onClick={() => handleSkip(1)} disabled={!midi} title={t`Forward ${SKIP_SECS}s`} oneLine><FastForward size={15} strokeWidth={1.5} /></TBtn>
           <TBtn onClick={() => midi && seek(midi.duration)} disabled={!midi} title={t`Go to end`} oneLine><SkipForward size={16} strokeWidth={1.5} /></TBtn>
-          <LoopButton />
+          <LoopButton hintBelow={practiceButton} />
+          {practiceButton && (
+            <div className="app-no-drag" style={{ position: 'absolute', left: 'calc(100% + 10px)', top: '50%', transform: 'translateY(-50%)' }}><PracticeBarButton /></div>
+          )}
         </div>
         {/* Scrub + loop strip — shared column; width: min(100%, 400px) centers both at
             the same visual width as the old scrub content (34+6+320+6+34 = 400px).
@@ -620,7 +636,9 @@ by a semitone (max −12).`}><ChevronDown size={10} /></ArrowBtn>
         // ducking below the buttons' 40px zone. Content's right edge lands
         // exactly where the buttons start, so there's no horizontal overlap
         // into their hit-region at any vertical position.
-        paddingRight: Math.max(overlayInset - 20, 0),
+        // On its own line (upright) it's below the buttons: nothing to dodge.
+        paddingRight: upright ? 0 : Math.max(overlayInset - 20, 0),
+        ...(upright && { gridRow: 2, gridColumn: 2, alignSelf: 'start' }),
       }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 0, flexShrink: 0, direction: 'ltr', width: 'max-content' }}>
 
@@ -715,7 +733,7 @@ and which note value counts as one beat.`}
               <span aria-label={t`Count-in bars: ${countInBars}`} style={{
                 // inside the button's box: the row clips anything above it
                 position: 'absolute', top: 0, right: 6, minWidth: 12, height: 12, borderRadius: 6, padding: '0 3px',
-                background: 'var(--text-amber)', color: 'var(--bg-tooltip)', fontSize: 8, fontWeight: 700,
+                background: 'var(--accent-fill)', color: 'var(--bg-tooltip)', fontSize: 8, fontWeight: 700,
                 fontFamily: 'var(--font-mono)', lineHeight: '12px', textAlign: 'center',
               }}>{countInBars}</span>
             )}
@@ -837,30 +855,6 @@ function VSep() {
 // `time · bar · chord` string to the clipboard for chord-detection bug
 // reports. Ships in packaged builds too (undocumented) — see the comment
 // at handleScrubContextMenu.
-//
-// Uses execCommand('copy') on a throwaway textarea, NOT navigator.clipboard:
-// the async Clipboard API rejects under Electron with "Document is not focused"
-// after a context-menu interaction, so nothing lands on the OS clipboard.
-// execCommand is deprecated but still the reliable path inside Electron's
-// Chromium.
-function writeClipboard(text: string): boolean {
-  try {
-    const ta = document.createElement('textarea')
-    ta.value = text
-    ta.setAttribute('readonly', '')
-    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0'
-    document.body.appendChild(ta)
-    ta.focus({ preventScroll: true })
-    ta.select()
-    ta.setSelectionRange(0, text.length)
-    const ok = document.execCommand('copy')
-    ta.remove()
-    return ok
-  } catch {
-    return false
-  }
-}
-
 function ScrubDebugMenu({ x, y, isRange, buildText, buildTableText, onClose }: {
   x: number; y: number; isRange: boolean
   buildText: () => string; buildTableText: () => string

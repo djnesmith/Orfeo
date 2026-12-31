@@ -19,6 +19,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   connectNativeAudio:     () => ipcRenderer.invoke('audio:connect'),
   nativeSoundfontPaths:   (extraId: string | null) => ipcRenderer.invoke('audio:soundfontPaths', extraId),
   onNativeAudioHostExit:  (fn: (code: number) => void) => { ipcRenderer.removeAllListeners('audio:host-exit'); ipcRenderer.on('audio:host-exit', (_e, code) => fn(code)) },
+  // Tablet or phone (remote/): the home-network link
+  remoteStart:     () => ipcRenderer.invoke('remote:start'),
+  remoteStop:      () => ipcRenderer.invoke('remote:stop'),
+  remoteStatus:    () => ipcRenderer.invoke('remote:status'),
+  remoteRestart:   () => ipcRenderer.invoke('remote:restart'),
+  remoteForget:    () => ipcRenderer.invoke('remote:forget'),
+  remoteTestWindow: (look: 'tablet' | 'phone') => ipcRenderer.invoke('remote:testWindow', look),
+  remoteBroadcast: (json: string) => ipcRenderer.send('remote:broadcast', json),
+  remoteSong:      (json: string) => ipcRenderer.send('remote:song', json),
+  onRemoteAction:  (fn: (a: unknown) => void) => { ipcRenderer.removeAllListeners('remote:action'); ipcRenderer.on('remote:action', (_e, a) => fn(a)) },
+  onRemoteDevices: (fn: (d: unknown[]) => void) => { ipcRenderer.removeAllListeners('remote:devices'); ipcRenderer.on('remote:devices', (_e, d) => fn(d)) },
+  onRemoteJoin:    (fn: () => void) => { ipcRenderer.removeAllListeners('remote:join'); ipcRenderer.on('remote:join', () => fn()) },
   // Existing
   openMidiFile:       () => ipcRenderer.invoke('dialog:openMidi'),
   windowMinimize:     () => ipcRenderer.invoke('window:minimize'),
@@ -91,11 +103,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   resetLibrary:       (parts: string[]) => ipcRenderer.invoke('reset:library', parts),
   devFreshWindow:     () => ipcRenderer.invoke('dev:freshWindow'),
   devIsFreshWindow:   () => ipcRenderer.invoke('dev:isFreshWindow'),
+  devFitInfo:         () => ipcRenderer.invoke('dev:fitInfo'),
+  devUprightWindow:   (on: boolean) => ipcRenderer.invoke('dev:uprightWindow', on),
+  devFitPretend:      (size: { w: number; h: number } | null) => ipcRenderer.invoke('dev:fitPretend', size),
   saveHandShare:      (name: string, bytes: Uint8Array) => ipcRenderer.invoke('hands:saveShare', name, bytes),
   copyMidiToLibrary:  (sourcePath: string, libraryFolder: string) => ipcRenderer.invoke('fs:copyMidiToLibrary', sourcePath, libraryFolder),
   // Foreign format import cache
   getCachedImport:    (sourcePath: string, cachePath: string) => ipcRenderer.invoke('fs:getCachedImport', sourcePath, cachePath),
   writeCachedImport:  (destPath: string, base64: string) => ipcRenderer.invoke('fs:writeCachedImport', destPath, base64),
+  updateCachedImport: (destPath: string, base64: string) => ipcRenderer.invoke('fs:updateCachedImport', destPath, base64),
   // Downloadable extra soundfonts
   listSoundfonts:     () => ipcRenderer.invoke('soundfont:list'),
   downloadSoundfont:  (id: string) => ipcRenderer.invoke('soundfont:download', id),
@@ -120,6 +136,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getZoom:             () => ipcRenderer.invoke('zoom:get'),
   setZoom:             (percent: number) => ipcRenderer.invoke('zoom:set', percent),
   setFitToWindow:      (on: boolean) => ipcRenderer.invoke('zoom:fit', on),
+  setTitleBarColours:  (c: { color: string; symbolColor: string }) => ipcRenderer.invoke('theme:titlebar', c),
   onZoomChanged:       (fn: (data: { percent: number; capped: boolean }) => void) => {
     const wrapped = (_e: unknown, data: any) => fn(data)
     zoomListeners.set(fn, wrapped)

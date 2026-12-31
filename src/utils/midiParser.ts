@@ -1,4 +1,5 @@
 import { buildFileGrid } from './beatGridBuild'
+import { readWritten, attachedWritten } from '../notation/written'
 import { arrangedIn } from '../practice/arrangedMark'
 import { keyFromBroken } from './midiBytes'
 import { Midi } from '@tonejs/midi'
@@ -6,7 +7,7 @@ import type { ParsedMidi, ParsedTrack, ParsedNote } from '../types'
 import { getGMName, getGMGroup } from './gmInstruments'
 import { n } from '../i18n/mark'
 import { restoreHandTagsFromHints, handsUncheckedIn, handsApprovedIn } from './handMetadata'
-import { restoreFingers } from './fingering'
+import { restoreFingers, attachedFingers } from './fingering'
 import { assignHandsByTrack } from './handAssignment'
 import { stavePairsOf } from './trackChordRole'
 import { useStore } from '../store'
@@ -249,8 +250,10 @@ export function parseMidiBuffer(buffer: ArrayBuffer, fileName: string, filePath 
   // assignment engine still needs to run — that happens where the split/
   // color/merge UI actually calls it, not here in the parser.
   const handTagsRestored = restoreHandTagsFromHints(tracks, (midi.header as any).meta ?? [])
-  // the player's fingering, kept in the file like the hands
-  restoreFingers(tracks, (midi.header as any).meta ?? [])
+  // the player's fingering, kept in the file like the hands (and the original
+  // score's, for a song imported before Orfeo read it)
+  const fingerMarks = (midi.header as any).meta ?? []
+  restoreFingers(tracks, [...fingerMarks, ...attachedFingers(filePath, fingerMarks)])
 
   // ── Tag whatever a hint didn't already cover — same engine as split/merge ──
   // Every keyboard-group track's notes end up carrying a `hand` tag by the
@@ -317,6 +320,8 @@ export function parseMidiBuffer(buffer: ArrayBuffer, fileName: string, filePath 
     _handTagsRestored: handTagsRestored,
     // where a converted file came from (foreignFormatImport.ts writes
     // ORFEO_SOURCE:guitarpro …; saves keep it): 'guitarpro', 'musicxml', 'capella'
+    // the notation it came with (notation/written.ts)
+    _written: readWritten((midi.header as any).meta) ?? attachedWritten(filePath),
     _source: (((midi.header as any).meta ?? []) as { text?: string }[]).find(m => typeof m.text === 'string' && m.text.startsWith('ORFEO_SOURCE:'))?.text?.slice('ORFEO_SOURCE:'.length),
   }
 
@@ -360,12 +365,13 @@ export interface SoundingNote {
 // by it and the playhead reads by it, so a step always lights its whole chord.
 export const CHORD_GRACE_SEC = 0.03
 
-export function notesSoundingAt(tracks: ParsedTrack[], time: number, transpose = 0): SoundingNote[] {
+export function notesSoundingAt(tracks: ParsedTrack[], time: number, transpose = 0, startedBefore = Infinity): SoundingNote[] {
   const END_EPS = 0.02   // a note ending right on the playhead is over
   const byMidi = new Map<number, SoundingNote>()
   for (const track of tracks) {
     if (track.isDrum) continue
     for (const n of track.notes) {
+      if (n.time >= startedBefore) continue
       if (n.time - time <= CHORD_GRACE_SEC && (time <= n.time || time < n.time + n.duration - END_EPS)) {
         const midi = n.midi + transpose
         if (!byMidi.has(midi)) byMidi.set(midi, { midi, trackIndex: n.trackIndex, hand: n.hand })

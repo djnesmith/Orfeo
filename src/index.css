@@ -243,9 +243,7 @@ button, input, select, textarea {
      values change. New --bg-input / --bg-highlight added for interactive
      surfaces that didn't have a dedicated token before. */
   --bg:        #121212;   /* App floor */
-  --bg-warm:   #12100e;   /* unchanged — warm theme variant, pending its own future update */
   --panel:     #1e1e1e;   /* Panel layer */
-  --panel-warm:#16120e;   /* unchanged — warm theme variant, pending its own future update */
   --bg-panel:  #1e1e1e;   /* kept in sync with --panel */
   --bg-panel2: #2d2d2d;   /* Nested surface — cards, tiles inside a panel */
   --bg-row:    #0e0e16;   /* unchanged — recessed row striping, darker than app floor by design */
@@ -287,6 +285,7 @@ button, input, select, textarea {
   /* Knob accent tones — unchanged */
   --knob-chorus:     #2dd4bf;
   --knob-reverb:     #a78bfa;
+  --knob-amber:      #e8a027;   /* pan and master volume knobs — knobs keep their colours in every theme */
   --knob-tone:       #5ba0c8;
   --knob-compressor: #CB636C;  /* Orfeo's default right-hand pink — fixed, doesn't follow the user's hand colours */
 
@@ -409,6 +408,35 @@ button, input, select, textarea {
 --fader-tick-minor: #282840;    /* ChannelStrip fader minor tick mark */
 --text-on-amber: #1a1000;       /* Dark text for content sitting on amber/accent backgrounds (e.g. mute-filter pill) */
 
+/* ── Themes (src/theme/themes.ts) — these values are the 2.0 look ('today');
+   a theme sets its own on <html>. Filled buttons use --accent-fill and
+   their words --text-on-fill. ─────────────────────────────────────────────────────── */
+--accent-fill: #e8a027;
+--accent-mark: #e8a027;          /* amber marks without words (slider circles, volume bars, progress bars, dots): the theme's accent */
+--brand-amber: #e8a027;          /* the graphic logo: the brand's own colour, the same in every theme */
+--status-error-fill: #c0392b;    /* red buttons with white words — the same in every theme */
+--icon-faint: #303048;           /* the unstarred favourite star on every Library row */
+--text-pill: #94979e;            /* words on the Explorers' unselected root buttons */
+--text-on-fill: #0d0d12;
+--strip-playhead: #e8e8e8;     /* LoopRegionStrip — the playhead line */
+--scroll-thumb: #252535;       /* scrollbars, and the scrub slider's track */
+--scroll-thumb-hover: #353548;
+--slider-thumb-edge: #0f0f12;  /* scrub slider handle's ring */
+
+/* ── The note area — its own tokens, set per theme (themes.ts rollColours).
+   --roll-amber stays bright everywhere: it's the keys' and effects' amber. ── */
+--roll-accent: #e8a027;         /* bar numbers and other words on the roll */
+--roll-label: #ffffffd9;        /* words straight on the note area (velocity editor) */
+--roll-bg: #0d0d12;
+--roll-row-dark: #0d0d12;       /* black-key lanes */
+--roll-playhead: #c6c8c8;
+--roll-note-highlight: #fefefa; /* the light strip on a note's top edge */
+--roll-amber: #e8a027;          /* amber marks on the roll, hit effects */
+--roll-bar-pill-bg: #0e0e16;
+--roll-bar-pill-text: #0d0d12;
+--roll-velocity-bar: #8080cc;
+--roll-hand-edge: 0.55;         /* opacity of the thin left/right hand edge on each note */
+
 /* MIDI/Note editors */
 --hand-lh: #6270A5;          /* Left-hand color — piano roll, keyboard glow, split-preview timeline. Never per-track palette, for any hand-tagged note (see docs/LR Hand rework, gitignored). Default only: Settings › Appearance › Hand colours overrides it on :root (utils/handPalette.ts) */
 --hand-rh: #CB636C;          /* Right-hand color — same scope and override as --hand-lh */
@@ -439,7 +467,9 @@ button, input, select, textarea {
 --pianoroll-octave-divider: #2e2e48; /* PianoRoll canvas — octave divider line */
 --pianoroll-barline: #1e1e38;       /* PianoRoll canvas — bar-line marker */
 --pianoroll-tooltip-bg: #1e1e2e;    /* PianoRoll edit-mode note-name tooltip background */
---note-select-outline: #ffffff;   /* PianoRoll canvas — selected/dragged/edited note outline + new-note outline (white for contrast, was red) */
+--note-select-outline: #ffffff;   /* PianoRoll canvas — selected/dragged note outline (white for contrast, was red); Settings › Editing can override it for selected notes */
+--note-edited-outline: #ffd84a;   /* PianoRoll canvas — edited note outline, Note Editor only; Settings › Editing can override it */
+--note-added-outline: #4fd0ff;    /* PianoRoll canvas — added note outline, same rules (yellow and blue stay apart with colour blindness) */
 --note-marquee-blue: #7788aa; /* PianoRoll canvas — drag-select marquee rectangle */
 --text-canvas-label: #ffffffd9; /* ~85% — PianoRoll canvas — in-note-name label text (edit mode) */
 --bg-tooltip: #121212eb;      /* ~92% — PianoRoll Alt+drag cursor-tooltip background */
@@ -447,6 +477,11 @@ button, input, select, textarea {
 
 /* ── Keyboard-specific tones ── */
 --text-chord-placeholder: #222235;  /* Keyboard.tsx — empty chord-bar "— — —" placeholder text */
+--key-black-bg: #181822;            /* Keyboard.tsx — black key default (unlit) fill (was --border-row) */
+--key-black-edge: #0d0d12;          /* black key edges (was --bg-modal-header) */
+--key-bed: #111116;                 /* the strip the keys sit on (was --bg-deep) */
+--key-bed-edge: #2a2a3a;            /* its top line (was --state-hover-bg) */
+--key-badge-dark: #0a0a0a;          /* dark badge on a white key (was --text-near-black) */
 --key-white-bg: #e8e8e8;            /* Keyboard.tsx — white key default (unlit) fill */
 --key-white-border: #b0b0b0;        /* Keyboard.tsx — white key default (unlit) right border */
 --key-label-dim: #5f5f5f;           /* Keyboard.tsx — note-name label on an unlit key (was #888: too faint on the white key, 5. 12. review) */
@@ -525,7 +560,7 @@ button, input, select, textarea {
   height: 12px;
   margin-top: -4px;
   border-radius: 50%;
-  background: var(--text-amber);
+  background: var(--accent-mark);
   border: none;
   cursor: pointer;
 }
@@ -579,14 +614,6 @@ button, input, select, textarea {
 
   }
 
-/* Warm theme overrides */
-.theme-warm {
-  --bg: #12100e;
-}
-.theme-warm body {
-  background: var(--bg);
-}
-
 body {
   background: var(--bg);
   color: var(--c-default);
@@ -634,8 +661,8 @@ body {
 
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #252535; border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: #353548; }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
 
 /* Range slider — used for scrub and BPM */
 .scrub-slider {
@@ -643,7 +670,7 @@ body {
   appearance: none;
   height: 3px;
   border-radius: 2px;
-  background: #252535;
+  background: var(--scroll-thumb);
   outline: none;
   cursor: pointer;
 }
@@ -653,10 +680,10 @@ body {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #e8a027;
+  background: var(--accent-mark);
   cursor: pointer;
   transition: transform 0.1s;
-  border: 2px solid #0f0f12;
+  border: 2px solid var(--slider-thumb-edge);
 }
 .scrub-slider::-webkit-slider-thumb:hover { transform: scale(1.3); }
 .scrub-slider:disabled { opacity: 0.25; cursor: default; }
@@ -688,6 +715,12 @@ textarea:focus-visible,
 /* Suppress default OS titlebar overlay button hover backgrounds */
 ::-webkit-scrollbar-button { display: none; }
 .titlebar-button { background: transparent !important; }
+
+/* Practice mode's button and icon: a gentle blink while a song is ready (PracticeButton.tsx) */
+@keyframes orfeo-practice-blink { 0%, 100% { opacity: 1 } 50% { opacity: 0.45 } }
+.orfeo-practice-blink { animation: orfeo-practice-blink 2.6s ease-in-out infinite; }
+.orfeo-practice-blink:hover { animation: none; }
+@media (prefers-reduced-motion: reduce) { .orfeo-practice-blink { animation: none; } }
 
 /* Loop nudge blink — pulses via filter so inline color styles are unaffected */
 @keyframes orfeo-loop-blink {
@@ -740,3 +773,26 @@ textarea:focus-visible,
 .orfeo-folder-in { animation: orfeo-folder-in 0.18s ease-out }
 .orfeo-folder-out { animation: orfeo-folder-out 0.18s ease-in forwards }
 @media (prefers-reduced-motion: reduce) { .orfeo-folder-in, .orfeo-folder-out { animation: none } }
+
+/* ── Soft edges (every theme; not the "2.0 as released" preview) ─────────
+   An element framed by a neutral 1 px line gets a soft halo in the theme's text
+   colour instead of the hard line: light in Dark and Medium grey, dark in Light.
+   Matched on the inline style, so it reaches every panel, card, field and button
+   without touching each one; an element that draws its own shadow keeps its
+   (soft) line. Halo colours and their contrast: theme/themes.ts EDGE / edgeGlow. */
+html:not([data-theme="today"]) :is(
+  [style*="border: 1px solid var(--border2)"], [style*="border: 1px solid var(--border)"],
+  [style*="border: 1px solid var(--border-row)"], [style*="border: 1px solid var(--border-popup)"],
+  [style*="border: 1px solid var(--border-popover)"], [style*="border: 1px solid var(--state-hover-bg)"],
+  [style*="border: 1px solid var(--drag-handle-dot)"], [style*="border: 1px solid var(--text-inactive)"],
+  /* after a hover the browser writes the edge as its own colour */
+  [style*="border-color: var(--border2)"], [style*="border-color: var(--border)"],
+  [style*="border-color: var(--state-hover-bg)"], [style*="border-color: var(--text-inactive)"]
+):is(:not([style*="box-shadow"]), [style*="box-shadow: none"]) {
+  border-color: transparent !important;
+  box-shadow: 0 0 4px 0.4px var(--edge-glow) !important;
+}
+html:not([data-theme="today"]) :is([style*="border: 1px solid var(--state-hover-border)"], [style*="border-color: var(--state-hover-border)"]):is(:not([style*="box-shadow"]), [style*="box-shadow: none"]) {
+  border-color: transparent !important;
+  box-shadow: 0 0 4px 0.4px var(--edge-glow-hover) !important;
+}

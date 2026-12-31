@@ -114,8 +114,10 @@ export function CollapsibleSection({ icon, label, defaultCollapsed = false, coll
 // one's words, lined up from the left, the rest of the row left empty.
 // Setup (the narrow drawer): the buttons share the whole row, as before.
 // `vertical` (window only): one under another, all as wide as the widest.
-export function ButtonRow({ children, gap = 'var(--space-1)', vertical }: { children: ReactNode; gap?: string | number; vertical?: boolean }) {
+// `wrap`: two per row (four buttons sit in two rows of two).
+export function ButtonRow({ children, gap = 'var(--space-1)', vertical, wrap }: { children: ReactNode; gap?: string | number; vertical?: boolean; wrap?: boolean }) {
   const surface = useSurface()
+  if (wrap) return <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap, width: surface === 'window' ? 'max-content' : undefined, maxWidth: '100%' }}>{children}</div>
   if (surface === 'setup') return <div style={{ display: 'flex', gap }}>{children}</div>
   if (vertical) return <div style={{ display: 'grid', gap, width: 'max-content', maxWidth: '100%' }}>{children}</div>
   return <div style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: 'minmax(0, 1fr)', gap, width: 'max-content', maxWidth: '100%' }}>{children}</div>
@@ -471,14 +473,17 @@ export function ZoomStepBtn({ onClick, disabled, children }: {
 }
 
 // ── App background button — color swatch + label toggle for theme selection
-export function AppBgBtn({ color, label, active, onClick, comingSoon }: {
+export function AppBgBtn({ color, label, active, onClick, comingSoon, swatch }: {
   color: string; label: string; active: boolean; onClick: () => void; comingSoon?: boolean
+  swatch?: ReactNode   // a drawn preview in place of the plain colour box
 }) {
   const surface = useSurface()
   return (
     <button onClick={comingSoon ? undefined : onClick} style={{
       flex: 1, padding: surface === 'window' ? '6px 14px' : '6px 4px', borderRadius: 4,
       border: active ? '1px solid var(--accent-amber-strong)' : '1px solid var(--border2)',
+      // chosen shows by a thicker edge too, not by colour alone (drawn inside: nothing moves)
+      boxShadow: active ? 'inset 0 0 0 1px var(--text-amber)' : 'none',
       background: active ? 'var(--accent-amber-medium)' : 'var(--bg-modal)',
       color: active ? 'var(--text-amber)' : 'var(--text-inactive)',
       fontSize: 10, cursor: comingSoon ? 'default' : 'pointer',
@@ -486,26 +491,35 @@ export function AppBgBtn({ color, label, active, onClick, comingSoon }: {
       display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-1)',
       transition: 'all 0.12s',
     }}>
-      <div style={{ width: 28, height: 14, borderRadius: 'var(--radius-sm)', background: color, border: '1px solid var(--state-disabled)' }} />
+      {swatch ?? <div style={{ width: 28, height: 14, borderRadius: 'var(--radius-sm)', background: color, border: '1px solid var(--state-disabled)' }} />}
       <span style={{ fontFamily: 'var(--font-ui)', fontSize: 10 }}>{label}</span>
     </button>
   )
 }
 
 // ── Switch — the toggle icon every on/off setting uses (was inline in OptionRow)
-export function Switch({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Switch({ value, onChange, label, disabled }: { value: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
-      role="switch" aria-checked={value} aria-label={label}
+      role="switch" aria-checked={value} aria-label={label} disabled={disabled}
       onClick={() => onChange(!value)}
-      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, display: 'flex', alignItems: 'center', flexShrink: 0,
+      style={{ background: 'none', border: 'none', cursor: disabled ? 'default' : 'pointer', padding: 2, display: 'flex', alignItems: 'center', flexShrink: 0,
         color: value ? 'var(--text-amber)' : 'var(--text-inactive)', transition: 'opacity 0.12s' }}
-      onMouseEnter={e => { e.currentTarget.style.opacity = '0.7' }}
+      onMouseEnter={e => { if (!disabled) e.currentTarget.style.opacity = '0.7' }}
       onMouseLeave={e => { e.currentTarget.style.opacity = '1' }}
     >
       {value ? <ToggleRight size={16} strokeWidth={1.5} /> : <ToggleLeft size={16} strokeWidth={1.5} />}
     </button>
   )
+}
+
+// Catalog text with **bold** words and ==amber== signs (like the ← → keys)
+export function richText(text: string): ReactNode {
+  return text.split(/(\*\*.+?\*\*|==.+?==)/g).map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return <b key={i} style={{ fontWeight: 600, color: 'var(--text-default)' }}>{part.slice(2, -2)}</b>
+    if (part.startsWith('==') && part.endsWith('==') && part.length > 4) return <span key={i} style={{ color: 'var(--text-amber)', fontStyle: 'normal' }}>{part.slice(2, -2)}</span>
+    return part
+  })
 }
 
 // ── Small amber icon inside running text ("Click ⟲ to loop")
@@ -548,7 +562,7 @@ export function RollZoomStepper() {
       <div style={{ flex: 1, position: 'relative', height: 4, background: 'var(--border)', borderRadius: 2 }}>
         <div style={{
           position: 'absolute', left: 0, top: 0, height: '100%', borderRadius: 2,
-          background: 'var(--text-amber)',
+          background: 'var(--accent-mark)',
           width: `${(ZOOM_STEPS.indexOf(zoomLevel) / (ZOOM_STEPS.length - 1)) * 100}%`,
           transition: 'width 0.12s',
         }} />
@@ -560,7 +574,7 @@ export function RollZoomStepper() {
               left: `${(i / (ZOOM_STEPS.length - 1)) * 100}%`,
               top: '50%', transform: 'translate(-50%, -50%)',
               width: 10, height: 10, borderRadius: '50%',
-              background: zoomLevel === step ? 'var(--text-amber)' : 'var(--state-hover-bg)',
+              background: zoomLevel === step ? 'var(--accent-mark)' : 'var(--state-hover-bg)',
               border: `1.5px solid ${zoomLevel === step ? 'var(--text-amber)' : 'var(--text-muted)'}`,
               cursor: 'pointer', padding: 0, transition: 'all 0.12s',
             }} />
@@ -634,7 +648,9 @@ export function UpdateButton({ placement = 'left', showStatus = true }: { placem
           updateInfo.mode === 'store'          ? t`Updates come from the Microsoft Store — click to open Orfeo there` :
           updateStatus.state === 'checking'    ? t`Checking for updates…` :
           updateStatus.state === 'downloading' ? t`Downloading update${updateStatus.percent ? ` — ${Math.round(updateStatus.percent)}%` : '…'}` :
-          updateStatus.state === 'ready'       ? t`Update ${updateStatus.version ?? ''} ready — click to restart and install` :
+          updateStatus.state === 'ready'       ? (updateInfo.asksPassword
+            ? t`Update ${updateStatus.version ?? ''} ready — click to install it (asks for your password) and restart`
+            : t`Update ${updateStatus.version ?? ''} ready — click to restart and install`) :
           updateStatus.state === 'error'       ? t`${(updateStatus.message ?? 'Update check failed').slice(0, 160)} — click to open the download page` :
           t`Check for updates`
         }
@@ -662,7 +678,7 @@ export function UpdateButton({ placement = 'left', showStatus = true }: { placem
             style={{
               position: 'absolute', top: 1, right: 0,
               width: 6, height: 6, borderRadius: '50%',
-              background: 'var(--text-amber)',
+              background: 'var(--accent-mark)',
             }}
           />
         )}

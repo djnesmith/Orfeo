@@ -8,7 +8,7 @@ import { startKeyView, targetRange, foldRange, foldIntoRange, keyHeightFor, labe
 import { notesSoundingAt } from '../../utils/midiParser'
 import type { SoundingNote } from '../../utils/midiParser'
 import type { Hand } from '../../types'
-import { isHomogeneousHandTrack } from '../../utils/handColors'
+import { isHomogeneousHandTrack, handOfColour } from '../../utils/handColors'
 import { liveHandColor } from '../../audio/liveHandColor'
 import Tooltip, { useTooltip } from '../Tooltip'
 import { usePractice } from '../../practice/practiceMode'
@@ -20,11 +20,10 @@ import { lockChord } from '../../utils/lockChord'
 import { t } from '../../utils/i18n'
 import { useKeyFingers } from '../../practice/keyFingers'
 import { useWaitPulse } from '../../practice/practiceLights'
+import { useWaiting } from '../../practice/listen'
 import { devClickKey } from '../../practice/devPlay'
 
-const HAND_LH = 'var(--hand-lh)'
-const HAND_RH = 'var(--hand-rh)'
-const GLISSANDO_COLOR = 'var(--text-amber)'
+const GLISSANDO_COLOR = 'var(--roll-amber)'   // keys keep the bright amber in every theme
 
 const CHORD_MIN_NOTES = 3
 const CHORD_DEBOUNCE_MS = 320
@@ -146,9 +145,14 @@ export default function Keyboard() {
   // the moment a file opens. Cached by a cheap signature (file + rounded
   // time + which tracks + transpose) so the actual note scan only reruns
   // when one of those genuinely changes. ─────────────────────────────────
+  const practicing = usePractice((s) => s.active)   // practice mode draws its own strip
+  // While the song waits for you, the keys it waits for pulse (WaitPulse) and go
+  // dark as you play them: only notes still sounding from before stay lit
+  const waitingAt = useWaiting((s) => (s.holding ? s.at : null))
   const reflectCacheRef = useRef<{ key: string; midi: unknown; result: SoundingNote[] } | null>(null)
   const reflectSounding = useStore((s) => {
-    if (!s.reflectPianoRollOnKeyboard || s.playbackState === 'playing' || !s.midi) return EMPTY_SOUNDING
+    // always in practice mode; in normal playback the setting decides
+    if (!(practicing || s.reflectPianoRollOnKeyboard) || s.playbackState === 'playing' || !s.midi) return EMPTY_SOUNDING
     // An Explorer on screen owns the keyboard: the song's notes at the
     // playhead would mix with its tiles' notes. They come back as it closes
     // or is minimised.
@@ -165,11 +169,11 @@ export default function Keyboard() {
     // call, 2026-10-30). ──────────────────────────────────────────────────
     const litIndices = new Set(s.tracks.filter((t, _i, all) => isShown(t, all.some(x => x.solo))).map(t => t.index))
     if (litIndices.size === 0) return EMPTY_SOUNDING
-    const key = `${s.midi.fileName}|${s.currentTime.toFixed(4)}|${[...litIndices].join(',')}|${s.detectedKey?.transpose ?? 0}`
+    const key = `${s.midi.fileName}|${s.currentTime.toFixed(4)}|${[...litIndices].join(',')}|${s.detectedKey?.transpose ?? 0}|${waitingAt ?? ''}`
     const cached = reflectCacheRef.current
     if (cached && cached.key === key && cached.midi === s.midi) return cached.result   // the song itself too: two versions can share a file name
     const litTracks = s.midi.tracks.filter(t => litIndices.has(t.index))
-    const result = notesSoundingAt(litTracks, s.currentTime, s.detectedKey?.transpose ?? 0)
+    const result = notesSoundingAt(litTracks, s.currentTime, s.detectedKey?.transpose ?? 0, waitingAt === null ? undefined : waitingAt - 1e-6)
     reflectCacheRef.current = { key, midi: s.midi, result }
     return result
   })
@@ -177,7 +181,6 @@ export default function Keyboard() {
   const noteEditorActiveForColours = useStore((s) => s.noteEditorActive)
   const showHandLetters = useStore((s) => s.showHandLetters)
   const presentationMode = useStore((s) => s.presentationMode)
-  const practicing = usePractice((s) => s.active)   // practice mode draws its own strip
   const playbarVisible = useStore(playbarOn)   // practice mode may decide it for itself
   const shiftHeldRef = useRef(false)
   // ── Tracks whether the primary mouse button is held, enabling glissando drag ──
@@ -473,6 +476,7 @@ export default function Keyboard() {
   // left/right hand) colours, exactly as playback lights them: amber belongs
   // to the tools (Explorers, glissando), so a chord auditioned over a paused
   // song stays tellable apart from the song's own notes.
+  const noteColourBy = useStore((s) => s.noteColourBy)
   const midiTracks = useStore((s) => s.midi?.tracks)
   const trackStates = useStore((s) => s.tracks)
   const homogeneousTracks = useMemo(
@@ -482,11 +486,11 @@ export default function Keyboard() {
     const m = new Map<number, string>()
     // the roll's own colour rule (liveHandColor), so a key never differs from its note
     for (const n of reflectSounding) {
-      const base = trackStates.find(t => t.index === n.trackIndex)?.color ?? 'var(--text-amber)'
-      m.set(n.midi, liveHandColor(n, base, homogeneousTracks.get(n.trackIndex) ?? false))
+      const base = trackStates.find(t => t.index === n.trackIndex)?.color ?? 'var(--roll-amber)'
+      m.set(n.midi, liveHandColor(n, base, homogeneousTracks.get(n.trackIndex) ?? false, n.midi))
     }
     return m
-  }, [reflectSounding, trackStates, homogeneousTracks, noteEditorActiveForColours])
+  }, [reflectSounding, trackStates, homogeneousTracks, noteEditorActiveForColours, noteColourBy])
 
   // one merge for keys and colours (utils/keyboardLights.ts): a locked chord
   // stands alone, the paused song's notes don't light around it
@@ -519,17 +523,17 @@ export default function Keyboard() {
     const from = foldedFrom.get(midi)
     if (from !== undefined) {
       // fainter: the note's own colour, mixed half-way into the key
-      const c = allActiveColors.get(from) ?? 'var(--text-amber)'
-      return `color-mix(in srgb, ${c} 50%, ${isBlackKey(midi) ? 'var(--border-row)' : 'var(--key-white-bg)'})`
+      const c = allActiveColors.get(from) ?? 'var(--roll-amber)'
+      return `color-mix(in srgb, ${c} 50%, ${isBlackKey(midi) ? 'var(--key-black-bg)' : 'var(--key-white-bg)'})`
     }
-    return allActiveColors.get(midi) ?? 'var(--text-amber)'
+    return allActiveColors.get(midi) ?? 'var(--roll-amber)'
   }
 
   // ── Non-color hand signal — a key lit in HAND_LH/HAND_RH is a tagged file
   // note whose hand was, until now, shown by color alone. Recover the L/R
   // from the resolved color itself so a colorblind user gets a glyph too. ───
   const getColorHand = (colorValue: string | null): Hand | null =>
-    colorValue === HAND_LH ? 'L' : colorValue === HAND_RH ? 'R' : null
+    handOfColour(colorValue)
 
   // ── Keyboard activation for the CHORDS/SCALES/prompter triggers below —
   // they were span/div onClick with no keyboard path at all (a keyboard-only
@@ -966,7 +970,7 @@ export default function Keyboard() {
         ref={keyContainerRef}
         style={{
           position: 'relative', width: '100%', userSelect: 'none', overflow: 'hidden',
-          height: keyHeight, background: 'var(--bg-deep)', borderTop: '1px solid var(--state-hover-bg)', transition: 'height 0.15s',
+          height: keyHeight, background: 'var(--key-bed)', borderTop: '1px solid var(--key-bed-edge)', transition: 'height 0.15s',
         }}
       >
         {/* White keys — placed by the shared key layout (not a flex row), so
@@ -1012,10 +1016,13 @@ export default function Keyboard() {
                   background: color ?? 'var(--key-white-bg)',
                   borderRight: !color ? '1px solid var(--key-white-border)' : allActiveKeys.has(whiteKeys[i + 1]?.midi) ? '1px solid var(--key-active-border)' : '1px solid transparent',
                   borderLeft: color && allActiveKeys.has(whiteKeys[i - 1]?.midi) ? '1px solid var(--key-active-border)' : 'none',
+                  // The keys sit at fractions of a pixel, so at some widths two of them
+                  // are drawn 1 px apart; the first shadow fills that sliver with the
+                  // key's own colour, or the dark bed shows as a thick line
                   boxShadow: color
-                    ? `0 0 ${locked ? 18 : 12}px ${locked ? 6 : 4}px color-mix(in srgb, ${color} ${locked ? 80 : 53}%, transparent)`
-                    : 'inset 0 -3px 6px rgba(0,0,0,0.1)',
-                  transition: 'background 0.04s, box-shadow 0.04s',
+                    ? `1px 0 0 0 ${color}, 0 0 ${locked ? 18 : 12}px ${locked ? 6 : 4}px color-mix(in srgb, ${color} ${locked ? 80 : 53}%, transparent)`
+                    : '1px 0 0 0 var(--key-white-bg), inset 0 -3px 6px rgba(0,0,0,0.1)',
+                  transition: color ? 'none' : 'background 0.04s, box-shadow 0.04s',   // lights at once, fades out
                   minWidth: 0,
                   }}
               >
@@ -1035,7 +1042,7 @@ export default function Keyboard() {
                     position: 'absolute', top: '68%', left: '50%', transform: 'translateX(-50%)',
                     width: `clamp(8px, 42%, ${Math.round(13 * labelScale)}px)`, height: `clamp(8px, 42%, ${Math.round(13 * labelScale)}px)`,
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    borderRadius: 2, background: 'var(--text-near-black)',
+                    borderRadius: 2, background: 'var(--key-badge-dark)',
                     boxShadow: '0 1px 2px rgba(0,0,0,0.4)',
                     fontSize: Math.round(8 * labelScale), fontWeight: 700, lineHeight: 1,
                     fontFamily: 'var(--font-mono)', color: 'var(--text-white)',
@@ -1046,7 +1053,8 @@ export default function Keyboard() {
                 )}
                 {label && (
                   <span
-                    style={{ fontWeight: 600, pointerEvents: 'none', color: color ? 'var(--text-white)' : 'var(--key-label-dim)', fontFamily: 'var(--font-mono)', fontSize: Math.round(((chordExplorerOpen || scaleExplorerOpen) ? 11 : 10) * labelScale) }}>
+                    // above the next key: on a phone the name is wider than its key
+                    style={{ position: 'relative', zIndex: 1, whiteSpace: 'nowrap', fontWeight: 600, pointerEvents: 'none', color: color ? 'var(--text-white)' : 'var(--key-label-dim)', fontFamily: 'var(--font-mono)', fontSize: Math.round(((chordExplorerOpen || scaleExplorerOpen) ? 11 : 10) * labelScale) }}>
                     {label}
                   </span>
                 )}
@@ -1094,7 +1102,7 @@ export default function Keyboard() {
                 style={{
                   position: 'absolute', top: 0, cursor: 'pointer', pointerEvents: 'auto',
                   left: `${leftPct}%`, width: `${widthPct}%`, height: '65%',
-                  background: color ?? 'var(--border-row)',
+                  background: color ?? 'var(--key-black-bg)',
                   borderRadius: '0 0 4px 4px',
                   // Longhand per side (not `border` shorthand + `borderTop`
                   // override) — mixing them made React warn "conflicting
@@ -1103,14 +1111,14 @@ export default function Keyboard() {
                   // playback, so that warning (and its cost — DevTools
                   // formats a full stack trace per occurrence) fired
                   // continuously while a file played.
-                  borderLeft:   color ? '1px solid var(--key-black-active-border)' : '1px solid var(--bg-modal-header)',
-                  borderRight:  color ? '1px solid var(--key-black-active-border)' : '1px solid var(--bg-modal-header)',
-                  borderBottom: color ? '1px solid var(--key-black-active-border)' : '1px solid var(--bg-modal-header)',
+                  borderLeft:   color ? '1px solid var(--key-black-active-border)' : '1px solid var(--key-black-edge)',
+                  borderRight:  color ? '1px solid var(--key-black-active-border)' : '1px solid var(--key-black-edge)',
+                  borderBottom: color ? '1px solid var(--key-black-active-border)' : '1px solid var(--key-black-edge)',
                   borderTop: 'none',
                   boxShadow: color
                     ? `0 0 ${locked ? 14 : 10}px ${locked ? 4 : 3}px color-mix(in srgb, ${color} ${locked ? 73 : 60}%, transparent)`
                     : '0 4px 8px rgba(0,0,0,0.7)',
-                  transition: 'background 0.04s, box-shadow 0.04s',
+                  transition: color ? 'none' : 'background 0.04s, box-shadow 0.04s',   // lights at once, fades out
                   zIndex: 2,
                 }}
               >
@@ -1127,7 +1135,7 @@ export default function Keyboard() {
                     borderRadius: 2, background: 'var(--text-white)',
                     boxShadow: '0 1px 2px rgba(0,0,0,0.4)',
                     fontSize: Math.round(7 * labelScale), fontWeight: 700, lineHeight: 1,
-                    fontFamily: 'var(--font-mono)', color: 'var(--text-near-black)',
+                    fontFamily: 'var(--font-mono)', color: 'var(--key-badge-dark)',
                     userSelect: 'none', pointerEvents: 'none',
                   }}>
                     {colorHand}

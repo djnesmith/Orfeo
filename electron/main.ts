@@ -1,5 +1,6 @@
 import { freshLaunch, dataHome } from './freshLaunch'
-import { app, BrowserWindow, ipcMain, dialog, shell, Menu, utilityProcess, MessageChannelMain, type UtilityProcess } from 'electron'
+import { fitFactorFor as fitFactorForWindow, smallestWindow, MIN_WINDOW } from './windowFit'
+import { app, BrowserWindow, ipcMain, dialog, shell, screen, Menu, nativeTheme, utilityProcess, MessageChannelMain, type UtilityProcess } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { join, basename, dirname, extname, resolve } from 'path'
 import { execFile, spawn } from 'child_process'
@@ -9,6 +10,7 @@ import { readFileSync, writeFileSync, existsSync, readdirSync, createWriteStream
 import { readPrefsFile, writePrefsFile } from './prefsFile'
 import { mkdir, access, copyFile, readdir, rename, rmdir, writeFile, readFile, stat, rm, cp } from 'fs/promises'
 import { resetSettings, resetLibrary, libraryParts, PART_FILES } from '../src/utils/resetPrefs'
+import { minorOf } from '../src/utils/whatsNew'
 import { Midi } from '@tonejs/midi'
 import { Chord, Note } from 'tonal'
 import PDFDocument from 'pdfkit'
@@ -17,6 +19,7 @@ import { dropUnisons } from '../src/utils/mergeNotes'
 import { joinChopped } from '../src/utils/choppedNotes'
 import { setHandModelOn } from '../src/utils/handModelReader'
 import { addReadings, allReadings, forgetReadings, type StoredReadings } from '../src/utils/handReadCache'
+import { fingerMeta, isFingerMeta, restoreFingers } from '../src/utils/fingering'
 import { buildHandExportHint, withHandSuffix, nameHandFromSuffix, parseHandMapMeta, handsToRestore, RESTORED_CONFIDENCE, setHandsUnchecked } from '../src/utils/handMetadata'
 import { getGMGroup } from '../src/utils/gmInstruments'
 import { exportsDir, nextFreeName, safeExportBaseName } from './exportName'
@@ -31,10 +34,12 @@ import { KEYBOARD_GROUPS } from '../src/utils/keyboardGroups'
 import { nextOrfeoVersion, stripOrfeoSuffix, isOrfeoVersionBase } from '../src/utils/orfeoVersioning'
 import { downloadEnding, newerRelease } from '../src/utils/newRelease'
 import type { Hand } from '../src/types'
+import { isThemeId, readThemeEdits, resolveTheme, titleBarColours } from '../src/theme/themes'
 import { t, applyLanguage, chooseStartup, defaultChoice } from '../src/utils/i18n'
 import { bootState, refresh, download, rememberReady, hasDevOverrides, devDownloadDeps, mayRemember, type DevOverrides } from './translations'
 import bundledTranslations from '../src/i18n/translations.json'
 import type { Snapshot } from '../src/i18n/readiness'
+import { registerRemoteLink } from './remoteLink'
 
 // ── Electron defaults app.getName() to package.json's "name" ("orfeo"),
 // not "productName" ("Orfeo") — that name feeds app.getPath('userData'),
@@ -142,8 +147,14 @@ async function copyDemoFilesRecursive(srcDir: string, destDir: string): Promise<
 }
 
 // ── Sync bundled demo files into the user's library — target: libraryFolder/
-// Demo/ if a library is configured, otherwise userData/Demo/. Called on every
-// launch (see copyDemoFilesRecursive for why that's safe/cheap). ────────────
+// Demo/ if a library is configured, otherwise userData/Demo/. Runs once per
+// launch (see copyDemoFilesRecursive for why that's safe/cheap), when the page
+// first asks for songs, never before the window is there: macOS asks before an
+// app may read Documents, and that question must not come from an app that
+// hasn't shown itself yet (issue #73). ─────────────────────────────────────────
+let demoSync: Promise<void> | null = null
+const demoSongsReady = (): Promise<void> =>
+  demoSync ??= ensureDemoFolder().catch(e => console.error('[Orfeo] ensureDemoFolder failed:', e))
 async function ensureDemoFolder(): Promise<void> {
   const prefs   = loadPrefs()
   const libRoot = prefs.libraryFolder || app.getPath('userData')
@@ -210,14 +221,20 @@ async function saveOutputPath(sourcePath: string, newVersion: boolean): Promise<
 
 // ── Main window ────────────────────────────────────────────────────────────
 function createWindow() {
+  const saved = loadPrefs()
+  const startLook = resolveTheme(saved.themeFollowsSystem === true ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : isThemeId(saved.appTheme) ? saved.appTheme : 'dark', readThemeEdits(saved.themeEdits))
+  const startTheme = { bg: startLook.bg, bar: titleBarColours(startLook) }
+  const smallest = smallestWindow(screen.getAllDisplays().map(d => d.workArea))
   const win = new BrowserWindow({
     // smallest: the room a 1920 laptop at 150 % Windows scaling gives (1280 wide,
-    // about 690 tall above the taskbar); 900 × 600 was too small to use (22. 11.)
-    width: 1400, height: 900, minWidth: 1280, minHeight: 680,
-    backgroundColor: '#111116',
+    // about 690 tall above the taskbar); 900 × 600 was too small to use (22. 11.);
+    // less only when a connected screen has less room (windowFit.ts)
+    width: 1400, height: 900, minWidth: smallest.w, minHeight: smallest.h,
+    // the saved theme's colours, so the window never flashes another theme at start
+    backgroundColor: startTheme.bg,
     show: false,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#111116', symbolColor: '#e8a027', height: 40 },
+    titleBarOverlay: { ...startTheme.bar, height: 40 },
     webPreferences: {
       preload: join(__dirname, '../preload/preload.cjs'),
       contextIsolation: true, nodeIntegration: false, webSecurity: false,
@@ -241,7 +258,23 @@ function createWindow() {
   // than only checking at the moment of a zoom action. ────────────────────
   win.on('resize', () => {
     if (currentZoomPercent > maxAllowedZoomPercent(win)) applyZoom(win, currentZoomPercent)
-    else setFactor(win)   // the fit follows the window's size (FIT_DESIGN)
+    else setFactor(win)   // the fit follows the window's size (windowFit.ts)
+  })
+  // ── A screen plugged in, unplugged, turned upright or rescaled: the smallest
+  // window follows, so the window can always fit the screen it's on ───────────
+  const followScreens = () => {
+    if (win.isDestroyed()) return
+    const { w, h } = smallestWindow(screen.getAllDisplays().map(d => d.workArea))
+    const [minW, minH] = win.getMinimumSize()
+    if (w !== minW || h !== minH) win.setMinimumSize(w, h)
+  }
+  screen.on('display-added', followScreens)
+  screen.on('display-removed', followScreens)
+  screen.on('display-metrics-changed', followScreens)
+  win.on('closed', () => {
+    screen.off('display-added', followScreens)
+    screen.off('display-removed', followScreens)
+    screen.off('display-metrics-changed', followScreens)
   })
   // a page load starts at Chromium's own zoom for the page: set ours again
   win.webContents.on('did-finish-load', () => { appliedFactor = 0; setFactor(win) })
@@ -396,28 +429,14 @@ ipcMain.handle('dev:freshWindow', async () => {
 const ZOOM_STEPS = [80, 90, 100, 110, 125, 150, 175, 200]
 let currentZoomPercent = 100
 
-// ── Fit to a small window — the whole app is laid out at FIT_DESIGN (in
-// CSS pixels) and scaled down to fill a smaller window, the way the Settings
-// window scales its cards: fonts, icons, bars, keyboard, everything in
-// proportion, down to the window's minimum size, instead of cutting off what
-// doesn't fit (a 1366-pixel laptop clipped the queue button and practice
-// mode's tempo arrows). A window at or above FIT_DESIGN draws at 1:1. The
-// player's own zoom (Ctrl +/−, Settings) multiplies on top and is what's
-// saved and shown; the fit is never saved. ─────────────────────────────────
-const FIT_DESIGN = { w: 1720, h: 720 }   // the width the top bar needs to show everything (its three thirds), measured 22. 11.
-// the window's own buttons (minimise, maximise, close) keep their size while
-// the app shrinks around them, so they're left out of what's scaled
-const CAPTION_BUTTONS_W = 150
-// Only as much as needed so nothing is cut off: about 76 % on a 1366 laptop,
-// 75 % at 1330 wide, about 72 % at the smallest window (1280 wide) — the user's
-// choice (22. 11.) over a 75 % floor that cut off the top bar's right end in
-// windows narrower than 1330. Settings › Appearance › Fit to small windows
-// switches the shrinking off (prefs fitToWindow, on by default).
+// ── Fit to the window (small windows shrink, large screens grow): windowFit.ts
+// Settings › Appearance › Fit to the window switches it off (prefs fitToWindow).
 let fitToWindow = true
-function fitFactorFor(width: number, height: number): number {
-  if (!fitToWindow || width <= 0 || height <= 0) return 1
-  return Math.min(1, (width - CAPTION_BUTTONS_W) / (FIT_DESIGN.w - CAPTION_BUTTONS_W), height / FIT_DESIGN.h)
-}
+// Dev Tools › Window fit: a pretend screen size for the fit only (sizes as on a
+// large screen; the window itself stays as it is). Never saved.
+let pretendFit: { w: number; h: number } | null = null
+const fitFactorFor = (width: number, height: number) =>
+  pretendFit ? fitFactorForWindow(pretendFit.w, pretendFit.h, fitToWindow) : fitFactorForWindow(width, height, fitToWindow)
 function fitFactor(win: BrowserWindow): number {
   const [w, h] = win.getContentSize()
   return fitFactorFor(w, h)
@@ -436,11 +455,10 @@ function setFactor(win: BrowserWindow) {
 }
 
 // ── Highest step whose logical viewport (window size ÷ zoom) still fits
-// the window's own documented minimum size — read live via
-// getMinimumSize() rather than duplicating the smallest size from createWindow's
-// BrowserWindow options, so the two can never drift apart. ────────────────
+// the room Orfeo needs (MIN_WINDOW, windowFit.ts) — not the window's own
+// minimum, which is smaller while an upright screen is connected. ─────────
 function maxAllowedZoomPercent(win: BrowserWindow): number {
-  const [minW, minH] = win.getMinimumSize()
+  const { w: minW, h: minH } = MIN_WINDOW
   const { width, height } = win.getBounds()
   let max = ZOOM_STEPS[0]
   for (const step of ZOOM_STEPS) {
@@ -478,9 +496,37 @@ ipcMain.handle('zoom:get', async () => {
   if (!mainWin) return { percent: currentZoomPercent, steps: ZOOM_STEPS, max: 200 }
   return { percent: currentZoomPercent, steps: ZOOM_STEPS, max: maxAllowedZoomPercent(mainWin) }
 })
+// The theme's title-bar colours (Settings › Appearance › Theme, and Dev Tools' preview)
+ipcMain.handle('theme:titlebar', async (_e, c: { color?: unknown; symbolColor?: unknown }) => {
+  const ok = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
+  if (!mainWin || mainWin.isDestroyed() || !ok(c?.color) || !ok(c?.symbolColor)) return
+  try { mainWin.setTitleBarOverlay({ color: c.color, symbolColor: c.symbolColor, height: 40 }); mainWin.setBackgroundColor(c.color) } catch {}
+})
 ipcMain.handle('zoom:fit', async (_e, on: boolean) => {
   fitToWindow = on !== false
   if (mainWin) { appliedFactor = 0; setFactor(mainWin) }
+})
+ipcMain.handle('dev:fitInfo', async () => {
+  if (!mainWin || mainWin.isDestroyed()) return null
+  const [w, h] = mainWin.getContentSize()
+  return { w, h, fit: fitFactor(mainWin), zoom: currentZoomPercent, pretend: pretendFit }
+})
+ipcMain.handle('dev:fitPretend', async (_e, size: { w: unknown; h: unknown } | null) => {
+  const ok = (v: unknown): v is number => typeof v === 'number' && v >= 640 && v <= 8000
+  pretendFit = size && ok(size.w) && ok(size.h) ? { w: size.w, h: size.h } : null
+  if (mainWin) applyZoom(mainWin, currentZoomPercent, false)
+})
+// Dev Tools › Window fit: the window itself pulled into an upright monitor's shape
+// (as tall as this screen allows), or back to maximised. Never saved.
+ipcMain.handle('dev:uprightWindow', async (_e, on: unknown) => {
+  if (!mainWin || mainWin.isDestroyed()) return
+  const least = smallestWindow(screen.getAllDisplays().map(d => d.workArea))
+  if (on !== true) { mainWin.setMinimumSize(least.w, least.h); mainWin.maximize(); return }
+  const area = screen.getDisplayMatching(mainWin.getBounds()).workArea
+  const w = Math.min(area.width, Math.round(area.height * 0.75))
+  mainWin.setMinimumSize(Math.min(least.w, w), least.h)
+  if (mainWin.isMaximized()) mainWin.unmaximize()
+  mainWin.setBounds({ x: area.x + Math.round((area.width - w) / 2), y: area.y, width: w, height: area.height })
 })
 ipcMain.handle('zoom:set', async (_e, percent: number) => {
   if (!mainWin) return null
@@ -633,6 +679,7 @@ ipcMain.handle('fileinfo:listVersions', async (_e, filePath: string) => {
 })
 // ── Returns path to userData/Demo/ if demo files were installed, else null ───
 ipcMain.handle('app:getDemoFolder', async () => {
+  await demoSongsReady()
   const demoPath = join(app.getPath('userData'), 'Demo')
   return existsSync(demoPath) ? demoPath : null
 })
@@ -709,11 +756,13 @@ function bundledSoundfontPath() {
 }
 let audioHost: UtilityProcess | null = null
 function connectAudioHost(): { ok: boolean; reason?: string } {
-  if (process.platform !== 'win32') return { ok: false, reason: 'The native engine is Windows-only for now.' }
+  if (!['win32', 'linux', 'darwin'].includes(process.platform)) return { ok: false, reason: 'The native engine isn\'t available on this system.' }
   const addon = join(nativeDir(), 'orfeo_audio.node')
-  if (!existsSync(addon)) return { ok: false, reason: `Native engine not built (${addon} missing) — run npm run native:build.` }
+  if (!existsSync(addon)) return { ok: false, reason: app.isPackaged ? 'This download of Orfeo doesn\'t include it.' : `Native engine not built (${addon} missing) — run npm run native:build.` }
   if (!audioHost) {
-    audioHost = utilityProcess.fork(join(__dirname, 'audioHost.js'), [], { serviceName: 'Orfeo Audio' })
+    // macOS: start it from the Plugin helper, whose signature lets it load the engine
+    // and FluidSynth (ad-hoc signed, like the app) whatever the main app's rules are
+    audioHost = utilityProcess.fork(join(__dirname, 'audioHost.js'), [], { serviceName: 'Orfeo Audio', allowLoadingUnsignedLibraries: process.platform === 'darwin' })
     audioHost.on('exit', (code) => {
       audioHost = null
       // On quit the window is already gone — nobody left to restart the sound for
@@ -736,6 +785,10 @@ ipcMain.handle('audio:soundfontPaths', (_e, extraId: string | null) => {
   return paths
 })
 app.on('before-quit', () => { try { audioHost?.kill() } catch {} })
+
+// ── Second screen (Settings › Practice): the small home-network server ──
+const remoteLink = registerRemoteLink(() => mainWin)
+app.on('before-quit', () => { void remoteLink.stop() })
 
 ipcMain.handle('soundfont:list', () => {
   const catalogEntries = Object.entries(SOUNDFONT_CATALOG).map(([id, entry]) => ({
@@ -898,7 +951,7 @@ ipcMain.handle('dialog:openFolder', async () => {
   }
   return folderPath
 })
-ipcMain.handle('fs:scanMidiFolder', (_e, folderPath: string) => scanMidiFolder(folderPath))
+ipcMain.handle('fs:scanMidiFolder', async (_e, folderPath: string) => { await demoSongsReady(); return scanMidiFolder(folderPath) })
 
 // ── Lesson versions: the original a version came from, and removing a version.
 // The original: the name a rebuilt version keeps inside (practice/arrangedMark.ts),
@@ -1038,6 +1091,23 @@ ipcMain.handle('fs:writeCachedImport',
   await mkdir(dirname(destPath), { recursive: true })
   writeFileSync(destPath, Buffer.from(base64, 'base64'))
   appendFileLogEvent(destPath, { type: 'import', timestamp: Date.now(), summary: 'Imported and converted to MIDI' })
+})
+
+// A song imported by an earlier Orfeo, converted again: the earlier copy is put
+// beside it first ("… (earlier import).mid"), with its practice history; the new
+// one goes on with a copy of that history.
+ipcMain.handle('fs:updateCachedImport', async (_e, destPath: string, base64: string): Promise<boolean> => {
+  try {
+    if (!/_ORFEO_IMPORTED\.mid$/i.test(destPath)) return false
+    const stem = destPath.replace(/_ORFEO_IMPORTED\.mid$/i, '')
+    let old = `${stem} (earlier import).mid`
+    for (let n = 2; existsSync(old); n++) old = `${stem} (earlier import ${n}).mid`
+    await copyFile(destPath, old)
+    carryPracticeHistory(destPath, old)
+    writeFileSync(destPath, Buffer.from(base64, 'base64'))
+    appendFileLogEvent(destPath, { type: 'import', timestamp: Date.now(), summary: 'Imported again; the earlier copy is kept beside it' })
+    return true
+  } catch { return false }
 })
 
 // ── Copy a MIDI file into the library folder with collision-safe renaming ──────
@@ -1261,6 +1331,10 @@ ipcMain.handle('editor:save', async (_e, payload: {
         if (parsed.sources) note.handSource = parsed.sources[i]
       })
     }
+
+    // The fingering, on the notes themselves, so it stays with them whichever
+    // tracks are removed, split or merged below (written back at the end).
+    restoreFingers(midi.tracks.filter(t => t.notes.length > 0).map((t, index) => ({ index, notes: t.notes as { finger?: number }[] })), (midi.header as any).meta ?? [])
 
     // ── assignHandsRespectingManual — a manually-corrected note (handSource
     // 'manual') keeps its tag untouched; assignHands() only ever runs on
@@ -1491,10 +1565,13 @@ ipcMain.handle('editor:save', async (_e, payload: {
       !(typeof m.text === 'string' && (
         m.text.startsWith('ORFEO_TRACK_NAME:') || m.text.startsWith('ORFEO_TRACK_COLOR:') ||
         m.text.startsWith('ORFEO_TRACK_VISIBLE:') || m.text.startsWith('ORFEO_TRACK_KEYBOARD:') ||
-        m.text.startsWith('ORFEO_TRACK_MUTED:')
+        m.text.startsWith('ORFEO_TRACK_MUTED:') || isFingerMeta(m.text)
       ))
     )
     includedInOrder.forEach((rawIdx, outIdx) => {
+      // in the order they're read back: a merged track's notes come one part after the other
+      const fingers = fingerMeta(outIdx, [...midi.tracks[rawIdx].notes].sort((a, b) => a.ticks - b.ticks) as { finger?: number }[])
+      if (fingers) (midi.header as any).meta.push(fingers)
       const entry = rawToEntry.get(rawIdx)
       if (entry?.name) (midi.header as any).meta.push({ type: 'text', text: `ORFEO_TRACK_NAME:${outIdx}:${entry.name}`, ticks: 0 })
       if (entry?.color) (midi.header as any).meta.push({ type: 'text', text: `ORFEO_TRACK_COLOR:${outIdx}:${entry.color}`, ticks: 0 })
@@ -2294,15 +2371,18 @@ ipcMain.handle('window:setFullScreen', (_e, value: boolean) => {
 // a manual look — see docs/CONTRIBUTING.md's "Releases & auto-update"
 // section. ─────────────────────────────────────────────────────────────────
 // ── Three distinct update modes, decided once here and never re-derived:
-//   'auto'   — packaged Windows installer build: electron-updater drives the
-//              whole check → download → install flow against the GitHub feed.
+//   'auto'   — packaged Windows installer build, and on Linux the AppImage, .deb
+//              and .rpm: electron-updater drives the whole check → download →
+//              install flow against the GitHub feed (latest.yml / latest-linux.yml).
+//              Linux: the AppImage replaces itself; a .deb or .rpm is installed
+//              with the system's password prompt (pkexec), then Orfeo restarts.
 //   'store'  — Microsoft Store (MSIX) build: the Store updates the app itself.
 //              electron-updater must never run here — it would download the
 //              GitHub installer and put a second, non-Store copy beside it
 //              (and Store policy forbids an app updating itself). The button
 //              opens Orfeo's page in the Store app, with its Update button.
 //              Never the website: that would install a second, non-Store copy.
-//   'manual' — portable build, macOS/Linux, and dev: no installer for
+//   'manual' — portable build, macOS, and dev: no installer for
 //              electron-updater to act on, so the button just opens the
 //              download page on orfeo.cc (updated with every release).
 //              Nothing is ever downloaded in-process; one look at GitHub at
@@ -2313,9 +2393,15 @@ ipcMain.handle('window:setFullScreen', (_e, value: boolean) => {
 const DOWNLOAD_URL = 'https://orfeo.cc/download'
 const STORE_PAGE_URL = 'ms-windows-store://pdp/?productid=9NJ9Q01P8JQD'
 const isPortable = !!process.env.PORTABLE_EXECUTABLE_DIR
+// Linux: how this copy was installed — the AppImage runtime sets APPIMAGE, the
+// .deb/.rpm carry resources/package-type (written by electron-builder)
+const linuxPackage: string | null = process.platform !== 'linux' || !app.isPackaged ? null
+  : process.env.APPIMAGE ? 'AppImage'
+  : (() => { try { return readFileSync(join(process.resourcesPath, 'package-type'), 'utf8').trim() } catch { return null } })()
+const linuxSelfUpdates = linuxPackage === 'AppImage' || linuxPackage === 'deb' || linuxPackage === 'rpm'
 const updateMode: 'auto' | 'store' | 'manual' =
   process.windowsStore ? 'store'
-  : app.isPackaged && process.platform === 'win32' && !isPortable ? 'auto' : 'manual'
+  : app.isPackaged && ((process.platform === 'win32' && !isPortable) || linuxSelfUpdates) ? 'auto' : 'manual'
 
 autoUpdater.autoDownload = true
 autoUpdater.autoInstallOnAppQuit = false
@@ -2348,7 +2434,7 @@ if (updateMode === 'auto') {
 }
 
 // Renderer reads this once to pick the button's tooltip + behavior.
-ipcMain.handle('update:info', () => ({ mode: updateMode, downloadUrl: DOWNLOAD_URL }))
+ipcMain.handle('update:info', () => ({ mode: updateMode, downloadUrl: DOWNLOAD_URL, asksPassword: linuxPackage === 'deb' || linuxPackage === 'rpm' }))
 
 ipcMain.handle('update:check', () => {
   // 'manual' mode: the only action is "open the releases page". Keep it in
@@ -2403,7 +2489,9 @@ ipcMain.handle('update:new-version', async (): Promise<string | null> => {
 
 ipcMain.handle('update:install', () => {
   if (updateMode !== 'auto') return
-  autoUpdater.quitAndInstall()
+  // Linux: install without asking more than the password, and start the new version
+  if (process.platform === 'linux') autoUpdater.quitAndInstall(true, true)
+  else autoUpdater.quitAndInstall()
 })
 
 // ── "Enjoying Orfeo?" note + Rate Orfeo ────────────────────────────────────
@@ -2556,16 +2644,16 @@ ipcMain.handle('openWith:simulate', (_e, filePath: string) => {
   openSong(filePath)
 })
 
-// ── Launch: copy demo files on first run, then open main window ───────────────
+// ── Launch: open the main window (the demo songs follow, see demoSongsReady) ──
 app.whenReady().then(async () => {
   if (!isOnlyCopy) return // the open copy got the song; this one is quitting
-  // A first start (no settings file yet) marks both tours as still to show. A copy
-  // updated from an earlier version has settings but no mark, and the page counts
-  // that as already seen (src/utils/tours.ts), so existing users never get them.
-  if (!existsSync(getPrefsPath())) savePrefs({ tours: { firstLaunch: false, firstSong: false } })
+  // A first start (no settings file yet) marks both tours as still to show and the
+  // whats-new card as seen for this x.y. A copy updated from an earlier version has
+  // settings but no tour mark, and the page counts that as already seen (src/utils/tours.ts),
+  // so existing users never get them; a missing whats-new mark means it is due.
+  if (!existsSync(getPrefsPath())) savePrefs({ tours: { firstLaunch: false, firstSong: false }, whatsNewSeen: minorOf(app.getVersion()) })
   // after ready: the computer's language isn't known before it
   applyChoice(loadPrefs().language ?? defaultChoice())
-  try { await ensureDemoFolder() } catch (e) { console.error('[Orfeo] ensureDemoFolder failed:', e) }
   // ── No default menu — this app has its own custom title bar and no menu
   // bar is ever shown, but Electron's built-in default menu (auto-created
   // when none is set) still registers real keyboard accelerators in the

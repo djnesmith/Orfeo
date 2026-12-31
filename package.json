@@ -1,6 +1,6 @@
 {
   "name": "orfeo",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Modern piano learning app with MIDI visualization",
   "author": "SquareBow",
   "license": "SEE LICENSE IN LICENSE.md",
@@ -17,14 +17,15 @@
     "preview": "install-electron && electron-vite preview",
     "typecheck": "tsc --noEmit",
     "test": "node --import ./scripts/ts-esbuild-hooks.mjs src/runAllTests.ts",
-    "dist:linux": "npm run build && electron-builder --linux AppImage deb rpm --x64",
+    "dist:linux": "npm run native:build && npm run build && electron-builder --linux AppImage deb rpm --x64",
     "dist": "npm run copyworklet && npm run check:hand-engine && npm run native:build && electron-vite build && electron-builder --win nsis portable appx",
     "dist:portable": "npm run copyworklet && npm run check:hand-engine && npm run native:build && electron-vite build --mode test-build && electron-builder --win portable",
-    "dist:mac": "npm run build && electron-builder --mac -c.mac.identity=-",
+    "dist:mac": "npm run native:build && npm run build && electron-builder --mac -c.mac.identity=-",
     "release:notes": "node scripts/release-notes.mjs",
     "native:build": "node scripts/build-native.mjs",
     "i18n:extract": "node scripts/i18n-extract.mjs",
     "i18n:ready": "node --import ./scripts/ts-esbuild-hooks.mjs scripts/i18n-ready.mjs",
+    "check:whats-new": "node --import ./scripts/ts-esbuild-hooks.mjs scripts/check-whats-new.mjs",
     "licenses": "node scripts/generate-licenses.mjs"
   },
   "build": {
@@ -92,7 +93,9 @@
         "filter": [
           "orfeo_audio.node",
           "orfeo-review.exe",
-          "fluidsynth/*.dll"
+          "fluidsynth/*.dll",
+          "fluidsynth/libfluidsynth.so.3",
+          "fluidsynth/libfluidsynth.3.dylib"
         ]
       }
     ],
@@ -190,13 +193,21 @@
           ]
         }
       ],
-      "artifactName": "${productName}-${version}-mac-${arch}.${ext}"
+      "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSDocumentsFolderUsageDescription": "Orfeo opens the songs in your music library.",
+        "NSDesktopFolderUsageDescription": "Orfeo opens the songs in your music library.",
+        "NSDownloadsFolderUsageDescription": "Orfeo opens the songs you download.",
+        "NSRemovableVolumesUsageDescription": "Orfeo opens the songs in your music library.",
+        "NSNetworkVolumesUsageDescription": "Orfeo opens the songs in your music library.",
+        "NSLocalNetworkUsageDescription": "Orfeo shows practice mode on your tablet or phone over your home network (Second screen)."
+      }
     }
   },
   "dependencies": {
     "@coderline/alphatab": "^1.9.0",
     "@tonejs/midi": "^2.0.28",
-    "electron-updater": "^6.8.11",
+    "electron-updater": "^6.8.12",
     "fuse.js": "^7.5.0",
     "gsap": "^3.15.1",
     "jazz-midi-electron": "^2.0.3",
@@ -204,9 +215,10 @@
     "jzz-midi-smf": "^1.9.9",
     "jzz-synth-tiny": "^1.4.4",
     "midi-file": "^1.2.4",
-    "pdfkit": "^0.20.2",
+    "pdfkit": "^0.21.0",
     "pixi-filters": "^6.1.5",
-    "pixi.js": "^8.23.0",
+    "pixi.js": "^8.24.0",
+    "qrcode-generator": "^2.0.4",
     "soundfont-player": "^0.12.0",
     "spessasynth_core": "^4.3.22",
     "spessasynth_lib": "^4.3.14",
@@ -221,10 +233,10 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^4.5.2",
-    "electron": "^44.13.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.15.3",
     "electron-vite": "^3.1.0",
-    "lucide-react": "^1.93.0",
+    "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^5.8.3"
@@ -233,7 +245,11 @@
     "app-builder-lib": {
       "@electron/universal": "^3.0.6",
       "minimatch": "^11.0.8",
-      "tar": "^8.0.2"
+      "tar": "^8.0.2",
+      "semver": "^7.8.6"
+    },
+    "electron-updater": {
+      "semver": "^7.8.6"
     }
   }
 }

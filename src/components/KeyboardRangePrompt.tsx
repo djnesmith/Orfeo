@@ -3,7 +3,7 @@ import { Piano, Check } from 'lucide-react'
 import { useStore } from '../store'
 import { useMidiSettings } from '../store/midiSettings'
 import { onRangeKey, saveKeyboardRange, closeRangePrompt } from '../hooks/useMidiInput'
-import { pressKey, keyCount, rangeLabel, fitKeyboard, type RangeStep } from '../utils/keyboardRange'
+import { pressKey, stepBack, canStepBack, keyCount, rangeLabel, fitKeyboard, type RangeStep } from '../utils/keyboardRange'
 import { buildKeyLayoutRatios } from '../utils/keyLayout'
 import { isBlackKey } from '../utils/midiParser'
 import { getNoteLabel } from '../utils/noteNames'
@@ -66,12 +66,12 @@ export function KeyboardRangePrompt() {
     : state.step === 'done' ? n >= state.range.low && n <= state.range.high : false
 
   return (
-    <div {...dragProps} role="dialog" aria-label={t`Your keyboard's keys`}
+    <div {...dragProps} className="app-no-drag orfeo-modal-glow" role="dialog" aria-label={t`Your keyboard's keys`}
       style={{
         position: 'fixed', left: `calc(50% + ${off.x}px)`, top: `calc(28% + ${off.y}px)`, transform: 'translateX(-50%)', zIndex: 11000, width: 420, maxWidth: 'calc(100vw - 32px)',
         background: 'var(--bg-modal)', border: '1px solid var(--border2)', borderRadius: 'var(--radius-lg)', padding: '16px 18px',
-        boxShadow: '0 8px 28px rgba(0,0,0,0.55)', fontFamily: 'var(--font-ui)', cursor: 'grab',
-      }}>
+        '--_modal-shadow': 'var(--elevation-popover)', fontFamily: 'var(--font-ui)', cursor: 'grab',
+      } as React.CSSProperties}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'var(--text-amber)', fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: 4 }}>
         <DragGrip />
         {state.step === 'done' ? <Check size={14} strokeWidth={2} /> : <Piano size={14} strokeWidth={1.5} />}
@@ -102,7 +102,7 @@ export function KeyboardRangePrompt() {
               position: 'absolute', left: `${k.x * 100}%`, width: `${k.width * 100}%`, top: 0, height: black ? '60%' : '100%', zIndex: black ? 1 : 0,
               boxSizing: 'border-box', borderRight: black ? 'none' : '1px solid var(--key-white-border)',
               borderRadius: black ? '0 0 1px 1px' : 0,
-              background: lit(n) ? 'var(--text-amber)' : black ? 'var(--border-row)' : 'var(--key-white-bg)',
+              background: lit(n) ? 'var(--roll-amber)' : black ? 'var(--key-black-bg)' : 'var(--key-white-bg)',
               filter: lit(n) && black ? 'brightness(0.6)' : undefined,
               transition: 'background 0.2s',
             }} />
@@ -115,11 +115,21 @@ export function KeyboardRangePrompt() {
           {state.step !== 'done' && t`Octave buttons on your keyboard? Set them to the middle first.`}
         </span>
         {state.step !== 'done' && (
+          <div style={{ display: 'grid', gridAutoFlow: 'column', columnGap: 6 }}>
+          {/* always there, faded on the first step, so Skip never moves */}
+          <button onClick={() => { if (canStepBack(stateRef.current)) go(stepBack(stateRef.current)) }} disabled={!canStepBack(state)}
+            aria-label={t`Back to the lowest key`}
+            style={{ padding: '5px 12px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--text-inactive)', background: 'transparent',
+              color: 'var(--text-default)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)', cursor: canStepBack(state) ? 'pointer' : 'default',
+              opacity: canStepBack(state) ? 1 : 0.35 }}>
+            {t`Back`}
+          </button>
           <button onClick={closeRangePrompt}
             style={{ padding: '5px 12px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--text-inactive)', background: 'transparent',
               color: 'var(--text-default)', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)', cursor: 'pointer' }}>
             {t`Skip`}
           </button>
+          </div>
         )}
       </div>
     </div>

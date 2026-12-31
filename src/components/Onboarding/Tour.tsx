@@ -186,7 +186,7 @@ function TourOverlay({ id }: { id: TourId }) {
               <div style={{ marginTop: 22, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', columnGap: 24, rowGap: 14 }}>
                 {steps.filter(s => !s.welcome).map((s, i) => (
                   <div key={i} style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 10, alignItems: 'start' }}>
-                    <span style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--text-amber)', color: 'var(--text-on-amber)',
+                    <span style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--accent-fill)', color: 'var(--text-on-amber)',
                       display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{i + 1}</span>
                     <div>
                       <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-amber)', textTransform: 'uppercase', letterSpacing: '0.06em', lineHeight: '24px' }}>{s.title}</div>
@@ -201,7 +201,7 @@ function TourOverlay({ id }: { id: TourId }) {
             </>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', alignItems: 'center', columnGap: 8 }}>
-              <span style={{ width: 20, height: 20, borderRadius: '50%', background: 'var(--text-amber)', color: 'var(--text-on-amber)',
+              <span style={{ width: 20, height: 20, borderRadius: '50%', background: 'var(--accent-fill)', color: 'var(--text-on-amber)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{number}</span>
               <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-amber)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{step.title}</span>
             </div>
@@ -242,6 +242,7 @@ export default function Tour() {
   const playing = useStore(s => s.playbackState === 'playing')
   // waits for the Settings window and the keyboard-range pop-up to close
   const settingsOpen = useStore(s => s.settingsWindowOpen)
+  const whatsNewOpen = useStore(s => !!s.whatsNewOpen)
   const ranging = useMidiSettings(s => !!s.rangePrompt)
   const [restored, setRestored] = useState(false)
   useEffect(() => { void libraryRestored.then(() => setRestored(true)) }, [])
@@ -249,18 +250,18 @@ export default function Tour() {
   // practice mode's own tour, the first time it opens (a new feature: everyone sees it once)
   const practising = usePractice(s => s.active)
   useEffect(() => {
-    if (!restored || active || settingsOpen || ranging) return
+    if (!restored || active || settingsOpen || whatsNewOpen || ranging) return
     const due: TourId | null = practising ? (!seen.practice && !playing ? 'practice' : null)
       : !seen.firstLaunch ? 'firstLaunch' : !seen.firstSong && midi && !playing ? 'firstSong' : null
     if (!due) return
     const id = setTimeout(() => {
       const s = useStore.getState()
-      if (s.tourActive || s.settingsWindowOpen || useMidiSettings.getState().rangePrompt || (due !== 'firstLaunch' && s.playbackState === 'playing') || (due === 'firstSong' && !s.midi)) return
+      if (s.tourActive || s.settingsWindowOpen || s.whatsNewOpen || useMidiSettings.getState().rangePrompt || (due !== 'firstLaunch' && s.playbackState === 'playing') || (due === 'firstSong' && !s.midi)) return
       if (due === 'practice' && !usePractice.getState().active) return
       s.startTour(due)
     }, due === 'firstLaunch' ? 700 : 1200)
     return () => clearTimeout(id)
-  }, [restored, active, seen, midi, playing, settingsOpen, ranging, practising])
+  }, [restored, active, seen, midi, playing, settingsOpen, whatsNewOpen, ranging, practising])
 
   // a song playing behind a tour is paused (a replay can start mid-song)
   useEffect(() => {

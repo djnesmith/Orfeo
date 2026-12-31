@@ -1,8 +1,8 @@
 # Orfeo — Installation
 
-*Every release of Orfeo comes for Windows, [macOS](#macos) and [Linux](#linux)
-(experimental). It's the same app on each system, apart from the Native sound
-engine, which is Windows-only for now. Windows has two builds, Setup and
+*Every release of Orfeo comes for Windows, [macOS](#macos) and [Linux](#linux).
+It's the same app on each system; only the Native sound engine is new on macOS
+and still experimental there. Windows has two builds, Setup and
 Portable, which differ only in how they land on your machine and where they
 keep your data.*
 
@@ -22,6 +22,7 @@ keep your data.*
   - [Updating](#updating)
   - [Uninstalling](#uninstalling)
   - [Switching between the two builds](#switching-between-the-two-builds)
+- [Second screen: a tablet or phone](#second-screen-a-tablet-or-phone)
 - [macOS](#macos)
 - [Linux](#linux)
 
@@ -177,6 +178,49 @@ so it travels with the file no matter which build opens it.
 
 ---
 
+## Second screen: a tablet or phone
+
+Practice mode can show on a tablet, or a phone can work as a remote
+(Settings › Practice › *Second screen*). The tablet or phone opens a page that
+Orfeo serves on your home network; nothing goes through the internet.
+
+- **Same home network.** The computer and the tablet or phone must be on the same
+  home network, behind the same router. The computer can be on a cable and the
+  tablet or phone on the Wi-Fi; the timing is just as good. It won't connect from
+  a guest Wi-Fi (use the main one), from a second router that makes its own
+  network, or if the router keeps Wi-Fi devices apart ("AP isolation" or "client
+  isolation", usually off at home).
+- **The firewall.** The first time you turn it on, Windows asks whether Orfeo may
+  use the network. Allow it on **private networks**. If you said no, allow Orfeo
+  in *Windows Security › Firewall & network protection › Allow an app through
+  firewall*. On a Mac, allow incoming connections for Orfeo in *System Settings ›
+  Network › Firewall* if it's on. On Linux, open TCP port 47613 if your firewall
+  blocks it (Orfeo uses another port if that one is taken; the address under the
+  code shows which).
+- **No camera?** Type the address shown under the code into the browser (for
+  example `192.168.1.23:47613`), then the six numbers shown below it. After five
+  wrong tries Orfeo waits a minute before taking numbers again.
+- **Works with any ordinary home router**, with nothing to set up. The router may
+  now and then give the computer a new address (after a router restart, say);
+  then scan the code again, or type the new address with the same six numbers.
+  If you'd like the address never to change, most routers can reserve it for
+  the computer ("address reservation" or "static lease"), but you don't need to.
+- **Any browser.** Safari, Chrome, Edge, Firefox and Samsung Internet all work. On
+  an iPhone or iPad every browser uses Safari's engine, so they behave the same.
+- **"Not secure" in the address bar** is normal for a page on your own home
+  network: the page isn't sent through the internet, and the code or the six
+  numbers keep other devices out.
+- **The screen stays on** while you practise. Low Power Mode on an iPhone or iPad
+  (or battery saving on Android) can still turn it off; the page says so when
+  that happens. Turn it off to keep the screen on.
+- **On the tablet**, add the page to the home screen to open it full screen with
+  one tap: on an iPhone or iPad, Share › Add to Home Screen (in Safari, Chrome,
+  Edge or Firefox); on Android, the browser's menu › Add to Home screen.
+- **Forget connected devices** in the code window makes a new code: the old one
+  stops working on every device.
+
+---
+
 ## macOS
 
 Every release also has Mac downloads, on the same
@@ -202,7 +246,12 @@ move `Orfeo.app` there).
 > year. You can help cover it via [GitHub Sponsors](https://github.com/sponsors/Squarebow)
 > or [Ko-fi](https://ko-fi.com/squarebow).
 
-- **Sound:** GM and Studio. The Native engine is Windows-only.
+- **Sound:** GM, Studio and Native. Native is **experimental on macOS**: it
+  plays your keyboard with less delay, but it hasn't been heard on many Macs yet.
+  If the sound crackles or comes late, choose Studio again under *Settings ›
+  Audio*. If Native can't start, or keeps stopping, Orfeo goes back to Studio by
+  itself and says why there. *Low latency mode* asks macOS for the smallest sound
+  buffer.
 - **MIDI keyboards:** USB keyboards work straight away. A Bluetooth MIDI
   keyboard has to be connected in *Audio MIDI Setup* first (*Window › Show MIDI
   Studio*, then the Bluetooth button); Orfeo then sees it like a USB one.
@@ -217,12 +266,6 @@ move `Orfeo.app` there).
 ---
 
 ## Linux
-
-> [!NOTE]
-> The Linux builds are **experimental**: every release builds them and checks
-> that they start, but they haven't been tested on real Linux machines with a
-> MIDI keyboard yet. Problems and successes are both welcome as
-> [issues](https://github.com/Squarebow/Orfeo/issues).
 
 Every release has Linux downloads (x64) on the same
 [Releases](https://github.com/Squarebow/Orfeo/releases) page:
@@ -268,19 +311,28 @@ chmod +x Orfeo-1.7.0-linux-x86_64.AppImage
 
 Prefer the `.deb` or `.rpm` where you can. On Ubuntu 24.04 and newer, the
 system's security settings can stop AppImages of apps like Orfeo from starting;
-the installers aren't affected. The AppImage needs the system's FUSE 2 library,
+the installers aren't affected. If it complains about the "SUID sandbox", add
+`--no-sandbox` to the last line. The AppImage needs the system's FUSE 2 library,
 which newer systems leave out. If it complains about FUSE or `libfuse.so.2`,
 install it: `sudo apt install libfuse2t64` (Ubuntu 24.04 and newer),
 `sudo apt install libfuse2` (older Ubuntu and Debian) or `sudo dnf install fuse-libs`
 (Fedora). Or add `--appimage-extract-and-run` to the last line.
 
-- **Sound:** GM and Studio. The Native engine is Windows-only for now.
+- **Sound:** GM, Studio and Native *(beta)*. Native plays through your system's
+  sound output (PipeWire, PulseAudio or ALSA) or, if you choose **JACK** under
+  *Settings › Audio › Output*, into a running JACK server. Its *Low latency mode*
+  asks for the smallest sound buffer, for the shortest delay from key to sound.
+  Native needs a reasonably recent system (Ubuntu 22.04, Debian 12, Fedora 36 or
+  newer); on an older one, Orfeo says so and plays with Studio instead.
 - **MIDI keyboards:** USB keyboards are picked up automatically.
 - **Your data:** `~/.config/Orfeo/`.
-- **Updating:** no auto-update. When a new version is out, a blinking dot
-  appears on the update button at the bottom of the left panel. Click it to open
-  the download page, then install the new version over the old one — your
-  settings stay.
+- **Updating:** Orfeo updates itself, as on Windows. A few seconds after it
+  starts it looks for a new version and downloads it; the update button at the
+  bottom of the left panel then says the update is ready. Click it and Orfeo
+  restarts in the new version — your settings stay. The `.deb` and `.rpm` ask for
+  your password first, as for any installation. The AppImage can also be updated by an AppImage manager such as
+  AppImageUpdate, Gear Lever or AppManager: it carries the address of Orfeo's
+  releases, and the manager downloads only the parts that changed.
 - **Uninstalling:** `sudo apt remove orfeo`, `sudo dnf remove orfeo` or
   `sudo zypper remove orfeo` (or delete the AppImage); delete the data folder
   above too if you want everything gone.

@@ -131,16 +131,18 @@ Orfeo from its public source.
 
 ---
 
-## Native audio engine (Windows)
+## Native audio engine (Windows, Linux and macOS)
 
 Orfeo's *Native (beta)* sound engine (`native/`) plays sound sets with
 FluidSynth and sends the result straight to the sound card.
 
-Only the Windows downloads include this engine. Mac and Linux downloads don't.
+The Windows, Linux and macOS downloads include this engine.
+
+### Windows
 
 **FluidSynth and the libraries it needs** are shipped **unmodified, as separate
 DLLs** in `resources/native/fluidsynth/`, loaded at runtime, from FluidSynth's
-official 2.5.7 Windows build (`fluidsynth-v2.5.7-win10-x64-glib.zip`). Under the
+official 2.6.4 Windows build (`fluidsynth-v2.6.4-win10-x64-cpp11.zip`). Under the
 LGPL you may replace any of them with your own build of the same library: Orfeo
 loads whatever is in that folder and doesn't check the files. The Microsoft Store
 copy's folder is read-only, so use a GitHub download for this.
@@ -150,11 +152,32 @@ encoder above, are kept at https://github.com/Squarebow/Orfeo-third-party-source
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| FluidSynth (`libfluidsynth-3.dll`) | 2.5.7 | LGPL-2.1-or-later | https://github.com/FluidSynth/fluidsynth/releases/tag/v2.5.7 |
-| GLib, GObject, GThread (`libglib-2.0-0.dll`, `libgobject-2.0-0.dll`, `libgthread-2.0-0.dll`) | 2.26.1 | LGPL-2.1-or-later | https://download.gnome.org/sources/glib/2.26/glib-2.26.1.tar.bz2 |
-| GNU gettext runtime (`libintl-8.dll`) | 0.18.1 | LGPL-2.1-or-later | https://ftp.gnu.org/gnu/gettext/gettext-0.18.1.1.tar.gz |
+| FluidSynth (`libfluidsynth-3.dll`) | 2.6.4 | LGPL-2.1-or-later | https://github.com/FluidSynth/fluidsynth/releases/tag/v2.6.4 |
 | libsndfile (`sndfile.dll`) | 1.2.2 | LGPL-2.1-or-later | https://github.com/libsndfile/libsndfile/releases/tag/1.2.2 |
 | SDL 3 (`SDL3.dll`) | 3.2.10 | Zlib | https://github.com/libsdl-org/SDL/releases/tag/release-3.2.10 |
+
+**Built into `libfluidsynth-3.dll`.** FluidSynth 2.6 contains two small open-source
+libraries. GCEM is in the Linux and macOS builds too; Signalsmith is not.
+
+| Library | Version | License | Source |
+|---|---|---|---|
+| GCEM (GCE-Math), Copyright 2016-2024 Keith O'Hara. This product includes software developed by Keith O'Hara (http://www.kthohr.com) | 1.18 (012ae73) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | https://github.com/kthohr/gcem |
+| Signalsmith Basics, Linear, DSP and Hilbert, Copyright 2021-2025 Geraint Luff / Signalsmith Audio Ltd. | 012d2be, 0.3.1, 1.7.1, 1.0.0 | MIT (Hilbert: 0BSD) | https://github.com/Signalsmith-Audio/basics |
+
+<details>
+<summary>Show the Signalsmith license</summary>
+
+```
+Copyright 2022-2025 Signalsmith Audio / Geraint Luff
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+</details>
 
 **Built into `sndfile.dll`.** That build of libsndfile contains these audio
 libraries, so replacing `sndfile.dll` replaces them too. The versions come from the
@@ -340,20 +363,88 @@ more details: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
 </details>
 
 **Rust libraries compiled into the Windows engine add-on** (`orfeo_audio.node`) and
-the Store review helper (`orfeo-review.exe`). All of these are under permissive licenses. `native/Cargo.lock` lists more, including
-`audio_thread_priority` (MPL-2.0), but those are for a Mac and Linux engine that
-Orfeo doesn't ship yet, so they aren't in any download.
+the Store review helper (`orfeo-review.exe`). All of these are under permissive licenses.
 
 <!-- rust-crates:start -->
 | License | Crates |
 |---|---|
-| Apache-2.0 OR MIT | `ctor 1.0.14`, `nohash-hasher 0.2.0`, `pin-project-lite 0.2.18`, `rustc-hash 2.1.3` |
+| Apache-2.0 OR MIT | `ctor 1.0.15`, `nohash-hasher 0.2.0`, `pin-project-lite 0.2.19`, `rustc-hash 2.1.5` |
 | ISC | `libloading 0.9.1` |
-| MIT | `midir 0.11.2`, `napi 3.16.3`, `napi-sys 3.4.1`, `slab 0.4.12`, `wasapi 0.26.0` |
-| MIT OR Apache-2.0 | `bitflags 2.13.2`, `cfg-if 1.0.5`, `crossbeam-deque 0.8.8`, `crossbeam-epoch 0.9.21`, `crossbeam-utils 0.8.23`, `either 1.19.0`, `futures 0.3.34`, `futures-channel 0.3.34`, `futures-core 0.3.34`, `futures-executor 0.3.34`, `futures-io 0.3.34`, `futures-sink 0.3.34`, `futures-task 0.3.34`, `futures-util 0.3.34`, `lock_api 0.4.14`, `log 0.4.35`, `num-integer 0.1.47`, `num-traits 0.2.19`, `parking_lot 0.12.5`, `parking_lot_core 0.9.12`, `rayon 1.12.0`, `rayon-core 1.13.0`, `rtrb 0.4.1`, `scopeguard 1.2.0`, `smallvec 1.16.6`, `thiserror 2.0.21`, `windows 0.62.2`, `windows-collections 0.3.2`, `windows-core 0.62.2`, `windows-future 0.3.2`, `windows-link 0.2.1`, `windows-numerics 0.3.1`, `windows-result 0.4.1`, `windows-strings 0.5.1`, `windows-threading 0.2.1` |
+| MIT | `midir 0.11.2`, `napi 3.18.0`, `napi-sys 3.4.1`, `slab 0.4.12`, `wasapi 0.26.0` |
+| MIT OR Apache-2.0 | `bitflags 2.13.2`, `cfg-if 1.0.5`, `crossbeam-deque 0.8.8`, `crossbeam-epoch 0.9.21`, `crossbeam-utils 0.8.23`, `either 1.19.0`, `futures 0.3.34`, `futures-channel 0.3.34`, `futures-core 0.3.34`, `futures-executor 0.3.34`, `futures-io 0.3.34`, `futures-sink 0.3.34`, `futures-task 0.3.34`, `futures-util 0.3.34`, `lock_api 0.4.14`, `log 0.4.35`, `num-integer 0.1.47`, `num-traits 0.2.19`, `parking_lot 0.12.5`, `parking_lot_core 0.9.12`, `rayon 1.12.0`, `rayon-core 1.13.0`, `rtrb 0.4.1`, `scopeguard 1.2.0`, `smallvec 1.16.7`, `thiserror 2.0.21`, `windows 0.62.2`, `windows-collections 0.3.2`, `windows-core 0.62.2`, `windows-future 0.3.2`, `windows-link 0.2.1`, `windows-numerics 0.3.1`, `windows-result 0.4.1`, `windows-strings 0.5.1`, `windows-threading 0.2.1` |
 | Unlicense | `midly 0.5.3` |
-| Unlicense OR MIT | `memchr 2.8.3` |
+| Unlicense OR MIT | `memchr 2.8.4` |
 <!-- rust-crates:end -->
+
+### Linux
+
+**FluidSynth** is shipped as one separate library, `libfluidsynth.so.3` in
+`resources/native/fluidsynth/`, loaded at runtime. Orfeo builds it from the
+unmodified FluidSynth 2.6.4 sources with FluidSynth's own C++ system layer instead
+of GLib, and with libsndfile and the audio codecs below linked into it, so it needs
+nothing else from your system. The exact build steps are in
+[`scripts/build-native-unix.mjs`](scripts/build-native-unix.mjs). Under the LGPL you
+may replace `libfluidsynth.so.3` with your own build: Orfeo loads whatever is in
+that folder and doesn't check the file. In the AppImage, unpack it first
+(`--appimage-extract`).
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| FluidSynth (`libfluidsynth.so.3`) | 2.6.4 | LGPL-2.1-or-later | https://github.com/FluidSynth/fluidsynth/releases/tag/v2.6.4 |
+| libsndfile (inside `libfluidsynth.so.3`) | 1.2.2 | LGPL-2.1-or-later | https://github.com/libsndfile/libsndfile/releases/tag/1.2.2 |
+| FLAC (inside `libfluidsynth.so.3`) | 1.5.0 | BSD-3-Clause | https://github.com/xiph/flac/releases/tag/1.5.0 |
+| Opus (inside `libfluidsynth.so.3`) | 1.5.2 | BSD-3-Clause | https://github.com/xiph/opus/releases/tag/v1.5.2 |
+| Vorbis (inside `libfluidsynth.so.3`) | 1.3.7 | BSD-3-Clause | https://github.com/xiph/vorbis/releases/tag/v1.3.7 |
+| Ogg (inside `libfluidsynth.so.3`) | 1.3.6 | BSD-3-Clause | https://github.com/xiph/ogg/releases/tag/v1.3.6 |
+
+The FLAC, Opus, Vorbis and Ogg licenses are the ones shown under Windows above.
+
+**Rust libraries compiled into the Linux engine add-on** (`orfeo_audio.node`).
+`audio_thread_priority` is under the MPL-2.0; its source code is at
+https://crates.io/crates/audio_thread_priority. JACK itself isn't included: the
+engine uses the JACK library already on your system, and only when you choose JACK.
+
+<!-- rust-crates-linux:start -->
+| License | Crates |
+|---|---|
+| Apache-2.0 | `cpal 0.18.2` |
+| Apache-2.0 OR MIT | `alsa 0.11.0`, `ctor 1.0.15`, `dbus 0.6.5`, `libdbus-sys 0.2.7`, `nohash-hasher 0.2.0`, `pin-project-lite 0.2.19`, `rustc-hash 2.1.5` |
+| ISC | `libloading 0.7.4`, `libloading 0.9.1` |
+| MIT | `alsa-sys 0.4.0`, `jack 0.13.5`, `midir 0.11.2`, `mio 1.2.6`, `napi 3.18.0`, `napi-sys 3.4.1`, `pulseaudio 0.3.2`, `slab 0.4.12` |
+| MIT OR Apache-2.0 | `bitflags 2.13.2`, `cfg-if 1.0.5`, `crossbeam-deque 0.8.8`, `crossbeam-epoch 0.9.21`, `crossbeam-utils 0.8.23`, `dasp_sample 0.11.0`, `either 1.19.0`, `futures 0.3.34`, `futures-channel 0.3.34`, `futures-core 0.3.34`, `futures-executor 0.3.34`, `futures-io 0.3.34`, `futures-sink 0.3.34`, `futures-task 0.3.34`, `futures-util 0.3.34`, `jack-sys 0.5.1`, `lazy_static 1.5.1`, `libc 0.2.192`, `log 0.4.35`, `num-traits 0.2.19`, `rayon 1.12.0`, `rayon-core 1.13.0`, `rtrb 0.4.1`, `thiserror 1.0.69` |
+| MPL-2.0 | `audio_thread_priority 0.35.1` |
+| Unlicense | `midly 0.5.3` |
+| Unlicense OR MIT | `byteorder 1.5.1`, `memchr 2.8.4` |
+<!-- rust-crates-linux:end -->
+
+### macOS
+
+**FluidSynth** is shipped as one separate library, `libfluidsynth.3.dylib` in
+`Orfeo.app/Contents/Resources/native/fluidsynth/`, loaded at runtime, for Apple
+Silicon and Intel in one file. It is built exactly as on Linux (above): the
+unmodified FluidSynth 2.6.4 sources with FluidSynth's own C++ system layer, and
+libsndfile 1.2.2, FLAC 1.5.0, Opus 1.5.2, Vorbis 1.3.7 and Ogg 1.3.6 linked into it,
+under the same licenses; the steps are in
+[`scripts/build-native-unix.mjs`](scripts/build-native-unix.mjs). Under the LGPL you
+may replace `libfluidsynth.3.dylib` with your own build. macOS then needs the app
+signed again, the same way the download is signed:
+`codesign --force --deep --sign - Orfeo.app`.
+
+**Rust libraries compiled into the macOS engine add-on** (`orfeo_audio.node`).
+
+<!-- rust-crates-mac:start -->
+| License | Crates |
+|---|---|
+| Apache-2.0 | `cpal 0.18.2` |
+| Apache-2.0 OR MIT | `ctor 1.0.15`, `nohash-hasher 0.2.0`, `pin-project-lite 0.2.19`, `rustc-hash 2.1.5` |
+| BSD-2-Clause OR MIT OR Apache-2.0 | `mach2 0.6.0` |
+| ISC | `libloading 0.7.4`, `libloading 0.9.1` |
+| MIT | `block2 0.6.2`, `coremidi 0.9.2`, `coremidi-sys 3.2.1`, `jack 0.13.5`, `midir 0.11.2`, `napi 3.18.0`, `napi-sys 3.4.1`, `objc2 0.6.5`, `objc2-encode 4.1.0`, `objc2-foundation 0.3.2`, `slab 0.4.12` |
+| MIT OR Apache-2.0 | `bitflags 2.13.2`, `cfg-if 1.0.5`, `core-foundation 0.10.1`, `core-foundation-sys 0.8.7`, `coreaudio-rs 0.14.2`, `crossbeam-deque 0.8.8`, `crossbeam-epoch 0.9.21`, `crossbeam-utils 0.8.23`, `dasp_sample 0.11.0`, `either 1.19.0`, `futures 0.3.34`, `futures-channel 0.3.34`, `futures-core 0.3.34`, `futures-executor 0.3.34`, `futures-io 0.3.34`, `futures-sink 0.3.34`, `futures-task 0.3.34`, `futures-util 0.3.34`, `jack-sys 0.5.1`, `lazy_static 1.5.1`, `libc 0.2.192`, `log 0.4.35`, `rayon 1.12.0`, `rayon-core 1.13.0`, `rtrb 0.4.1` |
+| Unlicense | `midly 0.5.3` |
+| Unlicense OR MIT | `memchr 2.8.4` |
+| Zlib OR Apache-2.0 OR MIT | `dispatch2 0.3.1`, `objc2-audio-toolbox 0.3.2`, `objc2-core-audio 0.3.2`, `objc2-core-audio-types 0.3.2`, `objc2-core-foundation 0.3.2` |
+<!-- rust-crates-mac:end -->
 
 ---
 
@@ -459,7 +550,7 @@ with thanks.
 ---
 
 <!-- npm-packages:start -->
-## MIT — [full text](https://opensource.org/license/mit) (76 packages)
+## MIT — [full text](https://opensource.org/license/mit) (75 packages)
 
 <details>
 <summary>Show license text</summary>
@@ -488,7 +579,7 @@ THE SOFTWARE.
 
 | Package | Repository | Copyright |
 |---|---|---|
-| `@noble/ciphers@1.3.0` | paulmillr/noble-ciphers | Copyright (c) 2022 Paul Miller (https://paulmillr.com) |
+| `@noble/ciphers@2.5.0` | paulmillr/noble-ciphers | Copyright (c) 2022 Paul Miller (https://paulmillr.com) |
 | `@noble/hashes@1.8.0` | paulmillr/noble-hashes | Copyright (c) 2022 Paul Miller (https://paulmillr.com) |
 | `@tonaljs/abc-notation@4.9.1` | — | Copyright (c) 2015 danigb |
 | `@tonaljs/array@4.8.4` | — | Copyright (c) 2015 danigb |
@@ -521,16 +612,15 @@ THE SOFTWARE.
 | `@tonejs/midi@2.0.28` | Tonejs/Midi | Copyright © 2016 Yotam Mann |
 | `array-flatten@3.0.0` | blakeembrey/array-flatten | Copyright (c) 2014 Blake Embrey (hello@blakeembrey.com) |
 | `base64-js@1.5.1` | beatgammit/base64-js | Copyright (c) 2014 Jameson Little |
-| `brotli@1.3.3` | devongovett/brotli.js | Devon Govett <devongovett@gmail.com> |
-| `builder-util-runtime@9.7.0` | electron-userland/electron-builder | Copyright (c) 2015 Loopline Systems |
-| `clone@2.1.2` | pvorb/node-clone | Copyright © 2011-2015 Paul Vorbach <paul@vorba.ch> |
+| `brotli@2.2.0` | devongovett/brotli.js | Devon Govett <devongovett@gmail.com> |
+| `builder-util-runtime@9.7.1` | electron-userland/electron-builder | Copyright (c) 2015 Loopline Systems |
 | `colord@2.14.1` | omgovich/colord | Copyright (c) 2020 Vlad Shilov omgovich@ya.ru |
 | `debug@4.4.3` | debug-js/debug | Copyright (c) 2014-2017 TJ Holowaychuk <tj@vision-media.ca> |
-| `dfa@1.2.0` | devongovett/dfa | Devon Govett <devongovett@gmail.com> |
-| `electron-updater@6.8.11` | electron-userland/electron-builder | Copyright (c) 2015 Loopline Systems |
+| `dfa@2.0.0` | devongovett/dfa | Devon Govett <devongovett@gmail.com> |
+| `electron-updater@6.8.12` | electron-userland/electron-builder | Copyright (c) 2015 Loopline Systems |
 | `eventemitter3@5.0.4` | primus/eventemitter3 | Copyright (c) 2014 Arnout Kazemier |
 | `fast-deep-equal@3.1.3` | epoberezkin/fast-deep-equal | Copyright (c) 2017 Evgeny Poberezkin |
-| `fontkit@2.0.4` | foliojs/fontkit | Devon Govett <devongovett@gmail.com> |
+| `fontkit@3.1.1` | foliojs/fontkit | Copyright (c) 2014-present Devon Govett |
 | `fs-extra@10.1.0` | jprichardson/node-fs-extra | Copyright (c) 2011-2017 JP Richardson |
 | `has-flag@4.0.0` | sindresorhus/has-flag | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com) |
 | `ismobilejs@1.1.1` | kaimallea/isMobile | Copyright (c) 2019 Kai Mallea |
@@ -541,29 +631,29 @@ THE SOFTWARE.
 | `jzz-midi-smf@1.9.9` | jazz-soft/JZZ-midi-SMF | Copyright (c) 2018-25 Jazz-Soft |
 | `jzz-synth-tiny@1.4.4` | jazz-soft/JZZ-synth-Tiny | jazz-soft (https://jazz-soft.net/) |
 | `lazy-val@1.0.5` | develar/lazy-val | Vladimir Krivosheev |
-| `linebreak@1.1.0` | devongovett/linebreaker | Copyright (c) 2014-present Devon Govett |
+| `linebreak@2.2.0` | devongovett/linebreaker | Copyright (c) 2014-present Devon Govett |
 | `lodash.escaperegexp@4.1.2` | lodash/lodash | John-David Dalton <john.david.dalton@gmail.com> (http://allyoucanleet.com/) |
 | `lodash.isequal@4.5.0` | lodash/lodash | John-David Dalton <john.david.dalton@gmail.com> (http://allyoucanleet.com/) |
 | `midi-file@1.2.4` | carter-thaxton/midi-file | Copyright © 2016 Carter Thaxton |
 | `ms@2.1.3` | vercel/ms | Copyright (c) 2020 Vercel, Inc. |
 | `parse-svg-path@0.2.0` | jkroso/parse-svg-path | Copyright (c) 2013 Jake Rosoman <jkroso@gmail.com> |
-| `pdfkit@0.20.2` | foliojs/pdfkit | Copyright (c) 2014 Devon Govett |
+| `pdfkit@0.21.0` | foliojs/pdfkit | Copyright (c) 2014 Devon Govett |
 | `pixi-filters@6.1.5` | pixijs/filters | Copyright (c) 2013-2025 Mathew Groves, Chad Engler |
-| `pixi.js@8.23.0` | pixijs/pixijs | Copyright (c) 2013-2023 Mathew Groves, Chad Engler |
-| `png-js@2.0.0` | devongovett/png.js | Copyright (c) 2017 Devon Govett |
+| `pixi.js@8.24.0` | pixijs/pixijs | Copyright (c) 2013-2023 Mathew Groves, Chad Engler |
+| `png-js@3.2.0` | devongovett/png.js | Copyright (c) 2017 Devon Govett |
+| `qrcode-generator@2.0.4` | kazuhikoarase/qrcode-generator | Kazuhiko Arase |
 | `react@19.3.1` | react/react | Copyright (c) Meta Platforms, Inc. and affiliates. |
 | `react-dom@19.3.1` | react/react | Copyright (c) Meta Platforms, Inc. and affiliates. |
 | `restructure@3.0.2` | devongovett/restructure | Copyright (c) 2015-present Devon Govett |
 | `scheduler@0.28.0` | react/react | Copyright (c) Meta Platforms, Inc. and affiliates. |
 | `supports-color@7.2.0` | chalk/supports-color | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com) |
-| `tiny-inflate@1.0.3` | devongovett/tiny-inflate | Copyright (c) 2015-present Devon Govett |
 | `tonal@6.4.3` | tonaljs/tonal | Copyright (c) 2015 danigb |
-| `unicode-properties@1.4.1` | devongovett/unicode-properties | Copyright 2018 |
-| `unicode-trie@2.0.0` | devongovett/unicode-trie | Copyright 2018 |
+| `unicode-properties@2.0.2` | devongovett/unicode-properties | Copyright 2018 |
+| `unicode-trie@3.0.0` | devongovett/unicode-trie | Copyright 2018 |
 | `universalify@2.0.1` | RyanZim/universalify | Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com> |
 | `vexflow@5.11.0` | vexflow/vexflow | Copyright (c) 2023-2026 VexFlow contributors (see AUTHORS.md) |
 | `wasm-media-encoders@0.7.0` | arseneyr/wasm-media-encoders | Copyright (c) 2020-2024 arseneyr |
-| `zustand@5.1.0` | pmndrs/zustand | Copyright (c) 2019 Paul Henschel |
+| `zustand@5.1.1` | pmndrs/zustand | Copyright (c) 2019 Paul Henschel |
 
 ---
 
@@ -592,8 +682,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 |---|---|---|
 | `earcut@3.2.3` | mapbox/earcut | Copyright (c) 2026, Mapbox |
 | `graceful-fs@4.2.11` | isaacs/node-graceful-fs | Copyright (c) 2011-2022 Isaac Z. Schlueter, Ben Noordhuis, and Contributors |
-| `lucide-react@1.93.0` | lucide-icons/lucide | Copyright (c) 2026 Lucide Icons and Contributors |
-| `semver@7.7.4` | npm/node-semver | Copyright (c) Isaac Z. Schlueter and Contributors |
+| `lucide-react@1.96.0` | lucide-icons/lucide | Copyright (c) 2026 Lucide Icons and Contributors |
+| `semver@7.8.6` | npm/node-semver | Copyright (c) Isaac Z. Schlueter and Contributors |
 | `structured-clone-es@1.0.0` | antfu/structured-clone-es | Copyright (c) 2021, Andrea Giammarchi, @WebReflection |
 
 ---

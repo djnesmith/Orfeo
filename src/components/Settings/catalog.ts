@@ -23,11 +23,11 @@ export interface GroupTab {
 export interface GroupInfo { id: SettingsGroupId; name: string; intro: string; manualUrl: string; tabs?: GroupTab[]; stack?: SettingId[][]; looseFirst?: boolean; wide?: SettingId[] }
 
 export type SettingId =
-  | 'soundEngine' | 'soundFonts' | 'autoLevel' | 'exportAudio'
+  | 'soundEngine' | 'soundFonts' | 'exportAudio'
   | 'showDemo' | 'chordTranscription' | 'openWith' | 'showLyrics' | 'tags' | 'practiceQueue'
-  | 'noteEditor' | 'unsavedWarning' | 'saveTrackChanges' | 'tapTempo' | 'tempoWarnings' | 'countIn' | 'skipEmptyBars' | 'maxFingers' | 'loopRegion' | 'focusMode'
+  | 'noteEditor' | 'editMarks' | 'unsavedWarning' | 'saveTrackChanges' | 'tapTempo' | 'tempoWarnings' | 'countIn' | 'skipEmptyBars' | 'maxFingers' | 'loopRegion' | 'focusMode'
   | 'scoreWriting' | 'scoreChords' | 'scoreTriplets' | 'scoreSwing' | 'scoreVoices' | 'scorePedal'
-  | 'practiceMode' | 'practiceSummary' | 'practicePlaybar' | 'practiceFingering' | 'scoreFingering' | 'fingerHints' | 'handsApart' | 'octaveIn' | 'handSize' | 'toPlayShows' | 'stepThrough' | 'chordPrompter' | 'closePanels' | 'handTags' | 'trackVu'
+  | 'practiceMode' | 'practiceSummary' | 'tabletScreen' | 'practicePlaybar' | 'practiceFingering' | 'scoreFingering' | 'fingerHints' | 'handsApart' | 'octaveIn' | 'handSize' | 'toPlayShows' | 'stepThrough' | 'chordPrompter' | 'closePanels' | 'handTags' | 'trackVu'
   | 'displaySystem' | 'accidentals' | 'chordTracking' | 'chordReading' | 'chordNaming'
   | 'keyRange' | 'portableKeyboards' | 'showOctaves' | 'showNoteNames' | 'reflectPianoRoll' | 'preciseScrubTime' | 'explorerPause' | 'mutedOnRoll' | 'tempoDisplay'
   | 'rollZoom' | 'barNumbers' | 'playbar' | 'visualEffects'
@@ -37,7 +37,7 @@ export type SettingId =
   | 'midiKeyboards' | 'midiReconnect' | 'liveResponse' | 'latencyOffset' | 'gmOutput' | 'touchResponse' | 'duplicateFilter'
   | 'pedalsControls' | 'delayCheck' | 'midiTools'
   | 'resetSettings' | 'devReset' | 'devFreshWindow'
-  | 'keyLights' | 'devKeyboard' | 'devKeyRange' | 'devKeyLights' | 'devExplorers' | 'devClosingWarning' | 'devQueue' | 'devLyrics' | 'devOpenWith' | 'devSupportNote' | 'devTranslations' | 'devPracticeKeys' | 'devPianist' | 'devListen' | 'devPracticeHistory' | 'devScore' | 'devHands' | 'devShareHands' | 'devArranger' | 'devLessonArranger' | 'devMovedSongs' | 'devChoppedNotes'
+  | 'keyLights' | 'devKeyboard' | 'devKeyRange' | 'devKeyLights' | 'devExplorers' | 'devFixTiming' | 'devClosingWarning' | 'devQueue' | 'devLyrics' | 'devOpenWith' | 'devSupportNote' | 'devWhatsNew' | 'devTranslations' | 'devPracticeKeys' | 'devPianist' | 'devListen' | 'devPracticeHistory' | 'devScore' | 'devHands' | 'devShareHands' | 'devArranger' | 'devLessonArranger' | 'devMovedSongs' | 'devChoppedNotes' | 'devTheme' | 'devTablet' | 'devWindowFit' | 'scoreSource' | 'scoreAccidentals' | 'scoreSyncopation' | 'scoreClefChanges' | 'scoreBarNumbers'
 
 export interface SettingInfo {
   id: SettingId
@@ -63,19 +63,19 @@ export const GROUPS: GroupInfo[] = [
     stack: [['countIn', 'skipEmptyBars', 'tempoDisplay', 'focusMode', 'mutedOnRoll', 'loopRegion', 'tapTempo', 'preciseScrubTime', 'explorerPause', 'tempoWarnings']] },
   { id: 'practice', name: t`Practice`, intro: t`Tools for practising`, manualUrl: 'https://orfeo.cc/docs/practicing-with-midi-files',
     tabs: [
-      { key: 'practice-mode', name: t`Practice mode`, ids: ['practiceMode', 'practiceSummary', 'practicePlaybar', 'toPlayShows', 'handsApart', 'octaveIn'] },
+      { key: 'practice-mode', name: t`Practice mode`, ids: ['practiceMode', 'practiceSummary', 'practicePlaybar', 'toPlayShows', 'handsApart', 'octaveIn', 'tabletScreen'] },
       { key: 'tools', name: t`Practice tools`, ids: ['stepThrough', 'chordPrompter', 'closePanels', 'handTags', 'maxFingers', 'reflectPianoRoll', 'starmap'] },
-      { key: 'score', name: t`Score`, ids: ['scoreWriting', 'scoreChords', 'scoreTriplets', 'scoreSwing', 'scoreVoices', 'scorePedal'] },
+      { key: 'score', name: t`Score`, ids: ['scoreSource', 'scoreWriting', 'scoreChords', 'scoreAccidentals', 'scoreSyncopation', 'scoreTriplets', 'scoreSwing', 'scoreVoices', 'scoreClefChanges', 'scoreBarNumbers', 'scorePedal'] },
       { key: 'fingering', name: t`Fingering`, ids: ['fingerHints', 'handSize', 'practiceFingering', 'scoreFingering'] },
     ] },
   { id: 'editing', name: t`Editing`, intro: t`Edit your songs`, manualUrl: 'https://orfeo.cc/docs/editing-midi-files',
-    stack: [['saveTrackChanges'], ['noteEditor'], ['trackVu', 'unsavedWarning']], looseFirst: true },
+    stack: [['saveTrackChanges'], ['noteEditor', 'editMarks'], ['trackVu', 'unsavedWarning']], looseFirst: true },
   { id: 'notation', name: t`Chords & Notation`, intro: t`Read chords and notes`, manualUrl: 'https://orfeo.cc/docs/practicing-with-midi-files/how-orfeo-reads-chords' },
   { id: 'keyboard', name: t`Virtual Keyboard`, intro: t`Set up the keyboard`, manualUrl: 'https://orfeo.cc/docs/playing-midi-files/the-virtual-keyboard' },
   { id: 'piano-roll', name: t`Piano Roll`, intro: t`Tune the falling notes`, manualUrl: 'https://orfeo.cc/docs/playing-midi-files/the-piano-roll',
     stack: [['visualEffects'], ['rollZoom'], ['barNumbers', 'playbar']], looseFirst: true },
   { id: 'appearance', name: t`Appearance`, intro: t`Change the look`, manualUrl: 'https://orfeo.cc/docs/settings/appearance-settings',
-    stack: [['handColors', 'tooltips', 'tours', 'appZoom', 'fitToWindow', 'theme']] },
+    stack: [['theme', 'handColors', 'tooltips', 'tours', 'appZoom', 'fitToWindow']] },
   { id: 'language', name: t`Language`, intro: t`Choose your language`, manualUrl: 'https://orfeo.cc/docs/settings/language',
     stack: [['showLanguageSwitcher', 'followSystemLanguage', 'menuLanguages', 'translations', 'translationUpdates']] },
   { id: 'community', name: t`Community`, intro: t`Help, share and join in`, manualUrl: 'https://orfeo.cc/docs',
@@ -86,10 +86,11 @@ export const GROUPS: GroupInfo[] = [
     // dev mode only: grouped so a test tool is found by what it tests
     tabs: [
       { key: 'dev-keyboards', name: 'MIDI keyboards', ids: ['devKeyboard', 'devKeyRange', 'devKeyLights', 'devExplorers'] },
-      { key: 'dev-practice', name: 'Practice mode', ids: ['devPracticeKeys', 'devPianist', 'devListen', 'devPracticeHistory', 'devScore', 'devHands', 'devShareHands', 'devArranger', 'devLessonArranger', 'devQueue'] },
+      { key: 'dev-practice', name: 'Practice mode', ids: ['devPracticeKeys', 'devPianist', 'devListen', 'devPracticeHistory', 'devScore', 'devHands', 'devShareHands', 'devArranger', 'devLessonArranger', 'devQueue', 'devTablet'] },
       { key: 'dev-language', name: 'Language', ids: ['devTranslations'] },
+      { key: 'dev-look', name: 'Look', ids: ['devTheme', 'devWindowFit'] },
       { key: 'dev-start', name: 'Starting over', ids: ['devFreshWindow', 'devReset'] },
-      { key: 'dev-other', name: 'Other', ids: ['devClosingWarning', 'devLyrics', 'devMovedSongs', 'devOpenWith', 'devSupportNote', 'devChoppedNotes'] },
+      { key: 'dev-other', name: 'Other', ids: ['devFixTiming', 'devClosingWarning', 'devLyrics', 'devMovedSongs', 'devOpenWith', 'devSupportNote', 'devWhatsNew', 'devChoppedNotes'] },
     ] },
 ]
 
@@ -97,13 +98,10 @@ export const SETTINGS: SettingInfo[] = [
   // ── Audio
   { id: 'soundEngine', group: 'audio', name: t`Sound engine`, summary: t`GM is light and built in; Studio and Native sound like real instruments.`,
     description: t`GM uses the simple built-in synth. Studio plays real recorded instruments from a sound set. Native plays the same sound sets straight to your sound card, for the shortest delay when you play.`,
-    keywords: 'gm general midi studio samples native synth latency output delay exclusive shared low latency mode engine sound card' },
+    keywords: 'gm general midi studio samples native synth latency output delay exclusive shared low latency mode engine sound card jack linux' },
   { id: 'soundFonts', group: 'audio', name: t`Sound Fonts`, summary: t`Extra sound sets for the Studio and Native engines.`,
     description: t`Extra sound sets for the Studio and Native engines. GeneralUser GS comes with Orfeo; others download on demand, or import your own .sf2/.sf3.`,
     keywords: 'soundfont sf2 sf3 download import fluid musescore generaluser' },
-  { id: 'autoLevel', group: 'audio', name: t`Auto-Level on Load`, summary: t`Balances loud and quiet passages automatically.`,
-    description: t`Automatically balances loud and quiet passages in a MIDI file using the Compressor's makeup gain.`,
-    keywords: 'compressor volume loudness level' },
   { id: 'exportAudio', group: 'audio', name: t`Export to audio`, summary: t`Save any song as an MP3 or WAV from the Library.`,
     description: t`Adds Export to audio… to a song's right-click menu in the Library. Choose the version (the song as written, Focus, or as you hear it now), the sound and the format. Files go to the Exports folder inside your Library's Orfeo folder.`,
     keywords: 'export audio mp3 wav save render bounce file listen' },
@@ -127,11 +125,11 @@ export const SETTINGS: SettingInfo[] = [
     description: t`Adds a Practice queue button to the top bar, after the key. Click it to see and edit the queue. Add songs by right-clicking them in the Library › Add to practice queue (which also turns this on), or drag them onto the button; drag to reorder. Alt + ↓ and Alt + ↑ (Option on a Mac) open the next and previous song. The queue is kept when you close Orfeo.`,
     keywords: 'queue playlist session plan next previous order practice setlist karaoke' },
   // ── Playback & Editing
-  { id: 'tapTempo', group: 'playback-editing', name: t`Tap Tempo`, summary: t`A TAP pad for fixing songs whose bar lines don't match the music.`,
-    description: t`Adds a red TAP pad next to the tempo, for fixing songs whose bar lines and metronome don't match the music. To start a whole song over, right-click it in the Library, open File Info and choose Rebuild tempo or Copy bars. For bars that change length, type a pattern like 3 3 3 4 in the result, or right-click TAP and choose Change bars from here.`,
-    keywords: 'tap tempo bpm metronome beat' },
+  { id: 'tapTempo', group: 'playback-editing', name: t`Fix timing`, summary: t`A FIX button for songs whose bar lines don't match the music.`,
+    description: t`Turn on to show a red FIX button next to the tempo. It finds the beats and bars of a song whose bar lines and metronome don't match the music, and marks the places to check. Right-click it to tap a tempo yourself or change the bars from the playhead on.`,
+    keywords: 'fix timing tap tempo rebuild bpm metronome beat bars' },
   { id: 'tempoWarnings', group: 'playback-editing', name: t`Tempo warnings`, summary: t`Mark songs whose bar lines miss the music's beat.`,
-    description: t`Marks songs whose bar lines and metronome don't match the music's steady beat — the ones Tap Tempo can fix. Shown next to Key in the top bar and in the Library.`,
+    description: t`Marks songs whose bar lines and metronome don't match the music — the ones Fix timing is for. Shown next to Key in the top bar and in the Library.`,
     keywords: 'tempo warning dot bpm' },
   { id: 'countIn', group: 'playback-editing', name: t`Count-in`, summary: t`Clicks 1–4 bars before the music starts.`,
     description: t`Clicks 1–4 bars at the song's tempo before Play, skipping empty bars at the start, so you come in on time.\nAlso in the metronome's right-click menu.`,
@@ -148,6 +146,9 @@ export const SETTINGS: SettingInfo[] = [
   { id: 'noteEditor', group: 'editing', name: t`MIDI Note Editor`, summary: t`Edit notes directly on the piano roll.`,
     description: t`Shows the note-editing icon in the Tracks panel, to edit notes directly on the piano roll.`,
     keywords: 'edit notes editor' },
+  { id: 'editMarks', group: 'editing', name: t`Selected, edited and added notes`, summary: t`How the notes you select, change or add stand out in the Note Editor.`,
+    description: t`Pick the outline of the notes you select, the notes you've changed (moved, resized, joined or made louder or softer) and the notes you've added.\nYou see it only in the Note Editor and the lesson editor, never in normal playback or practice mode. Saving clears the edited and added marks.`,
+    keywords: 'edited selected added new notes colour color highlight outline border dashed dotted solid pulse blink mark changed moved note editor lesson' },
   { id: 'loopRegion', group: 'playback-editing', name: t`Loop region`, summary: t`A strip for picking a section to loop.`,
     description: t`Shows a strip to select and loop a section. Alt+click and drag to select, then click the loop icon.`,
     keywords: 'loop repeat section' },
@@ -158,13 +159,19 @@ export const SETTINGS: SettingInfo[] = [
   { id: 'practiceMode', group: 'practice', name: t`Practice mode`, summary: t`Practise a song's piano part with your USB keyboard.`,
     description: t`Turn on to practise the piano part of a song with your USB keyboard, on a screen with nothing else in the way. Open it from the practice icon in the Tracks panel.
 Speed up, in practice mode under Mode, makes the song faster each time you play it cleanly: nothing missed, at most one stray key, and the song kept waiting no more than a moment. Switched off, you're back at the speed you had.`,
-    keywords: 'practice practise lesson learn keyboard piano wait play along performance spotlight speed up' },
+    keywords: 'practice practise lesson learn keyboard piano wait play along performance spotlight speed up button start enter piano icon blink blinking pulse play controls' },
   { id: 'practiceSummary', group: 'practice', name: t`Session overview`, summary: t`A few words on how it went, after playing in practice mode.`,
     description: t`Turn on to see how it went, and what to do next, each time you stop in practice mode. Your numbers are kept either way, for Review and Progress.`,
     keywords: 'practice summary how it went report feedback progress numbers csv' },
+  { id: 'tabletScreen', group: 'practice', name: t`Second screen`, summary: t`A tablet shows practice mode on your keyboard's music rest; a phone becomes a remote.`,
+    description: t`Turn on to see practice mode on a **tablet**, full screen: the falling notes, the keyboard or the score. Put it sideways on your keyboard's music rest, where the sheet music goes, and it's right in front of you while you play.\n\nOr turn your **phone** into a remote with big buttons: play and pause, back to the start of the bar, tempo, hands, Wait and Loop.`,
+    keywords: 'tablet phone ipad android remote second screen music stand music rest qr code wifi' },
   // ── Practice mode's score
+  { id: 'scoreSource', group: 'practice', name: t`Imported scores`, summary: t`Songs from MusicXML, Guitar Pro or Capella: the file's own notation.`,
+    description: t`As the file has it shows a song from MusicXML, Guitar Pro or Capella the way it was written there: note values, sharps and flats, voices, grace notes, clefs and key changes. Bars you've changed since are written by Orfeo. Written by Orfeo uses the settings below for the whole song. MIDI files have no notation of their own, so they always use the settings below.`,
+    keywords: 'score notation musicxml mxl guitar pro capella import original' },
   { id: 'scoreWriting', group: 'practice', name: t`How it's written`, summary: t`Every note as written, or rounded to read easily.`,
-    description: t`As written puts every note where it falls, to the sixteenth, with triplets where the music moves in three. Simplified rounds the timing to eighths, easier to read for a song played in by hand. Orfeo chooses picks one for each song.`,
+    description: t`As written puts every note where it falls, down to thirty-seconds and fast triplets where the music has them. Simplified rounds the timing to eighths, easier to read for a song played in by hand. Orfeo chooses picks one for each song.`,
     keywords: 'score notation written simplified rounded timing quantize sixteenth eighth' },
   { id: 'scoreChords', group: 'practice', name: t`Chord names`, summary: t`The chords above the treble staff.`,
     description: t`Shows the chord names on one line above the treble staff. Main chords leaves out the passing ones; when names would crowd, the shorter ones off the beat always give way to the main harmony.`,
@@ -176,11 +183,23 @@ Speed up, in practice mode under Mode, makes the song faster each time you play 
     description: t`Turn on to write a swung song in plain eighths, the way it's usually printed, with a note above the music. Off, the long-short eighths are written as they're played.`,
     keywords: 'score swing jazz straight eighths shuffle' },
   { id: 'scoreVoices', group: 'practice', name: t`Held notes as a second voice`, summary: t`A note held under moving ones gets its own stems.`,
-    description: t`Turn on to write a note held under moving notes above it as a second voice, stems down. Off, every hand is one line of chords.`,
+    description: t`Turn on to give a long note its own stems when other notes move above or below it while it sounds. Off, every hand is one line of chords.`,
     keywords: 'score voices voice held notes stems polyphony' },
   { id: 'scorePedal', group: 'practice', name: t`Pedal marks`, summary: t`The sustain pedal under the bass staff.`,
     description: t`Turn on to show the sustain pedal from the song under the bass staff: Ped. where it starts, a notch at each change.`,
     keywords: 'score pedal sustain ped damper' },
+  { id: 'scoreAccidentals', group: 'practice', name: t`Sharps and flats`, summary: t`How notes outside the key are written.`,
+    description: t`By the harmony writes each note outside the key the way the music uses it: as part of the chord (F♯ in D7), the raised sixth and seventh in a minor key (C♯ in D minor), raised when it steps up, lowered when it steps down. Always sharps or Always flats write every one of them the same way. Notes in the key always follow the key signature.`,
+    keywords: 'score sharps flats accidentals spelling enharmonic key signature' },
+  { id: 'scoreSyncopation', group: 'practice', name: t`Syncopation`, summary: t`Off-beat notes as one note, or tied to show the beats.`,
+    description: t`Common syncopations writes an off-beat note the way printed music does: eighth, quarter, eighth as three notes, a dotted half on beat 1, keeping the middle of the bar visible. Show every beat ties every note over each beat instead, easier for counting. Rests always show the beats.`,
+    keywords: 'score syncopation ties tied beats rhythm off-beat' },
+  { id: 'scoreClefChanges', group: 'practice', name: t`Clef changes`, summary: t`A new clef where a hand moves high or low for a while.`,
+    description: t`Turn on to change a staff's clef where a hand moves well away from it for two bars or more, as printed piano music does: the left hand in treble clef up high, the right hand in bass clef down low. Off, the right hand always stays in treble clef and the left in bass clef.`,
+    keywords: 'score clef treble bass change ledger lines' },
+  { id: 'scoreBarNumbers', group: 'practice', name: t`Bar numbers`, summary: t`Bar numbers above the treble staff.`,
+    description: t`Each line shows the number of the first bar on every line, as printed music does. Every bar numbers them all, handy for finding a passage. Off shows none.`,
+    keywords: 'score bar numbers measure numbers bars' },
   { id: 'practicePlaybar', group: 'practice', name: t`Playbar in practice mode`, summary: t`The line where notes meet the keys, in the piano roll view.`,
     description: t`Turn on to show the playbar in practice mode's piano roll view. Off, the notes fall straight onto the keyboard and the piano roll gets more room. Split never shows it.`,
     keywords: 'practice playbar hit line falling notes keyboard' },
@@ -256,9 +275,9 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
   { id: 'showNoteNames', group: 'keyboard', name: t`Show note names`, summary: t`Note names on the keyboard keys.`,
     description: t`Display note names on the on-screen keyboard for easier identification.`,
     keywords: 'note names labels keys' },
-  { id: 'reflectPianoRoll', group: 'practice', name: t`Reflect on keyboard`, summary: t`Light the sounding notes while paused or scrubbing.`,
-    description: t`While paused or scrubbing, the keyboard keeps lighting whatever notes are sounding at the playhead.`,
-    keywords: 'scrub paused light keys' },
+  { id: 'reflectPianoRoll', group: 'practice', name: t`Reflect on keyboard`, summary: t`Keys stay lit while a song is paused.`,
+    description: t`Turn on to keep the keys lit while a song is paused, or while you drag through it: you see which notes sound at that moment.\nThis is for normal playback. In practice mode the keys always stay lit.`,
+    keywords: 'scrub paused pause light lit keys highlight practice' },
   { id: 'preciseScrubTime', group: 'playback-editing', name: t`Show precise scrub time`, summary: t`Show the position to the millisecond.`,
     description: t`Shows the position readout down to the millisecond, at all times — useful for matching an exact spot in the song.`,
     keywords: 'time position milliseconds scrub' },
@@ -282,21 +301,21 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
     description: t`When off, notes fall toward the keyboard's actual on-screen position instead of a fixed line. Small keyboards (25, 37 and 49 keys) float, so they always show it.`,
     keywords: 'playbar hit line' },
   { id: 'visualEffects', group: 'piano-roll', name: t`Visual Effects`, summary: t`Animated flourish when notes hit the playbar.`,
-    description: t`An animated flourish when notes hit the playbar during playback. Choose which tracks, the colour, the pattern and the glow.`,
-    keywords: 'effects bloom glow particles hit' },
+    description: t`An animated flourish when notes hit the playbar during playback. Choose which tracks, the colour, the pattern and the glow, and watch them in the preview.`,
+    keywords: 'effects bloom glow particles hit preview' },
   // ── Appearance
-  { id: 'theme', group: 'appearance', name: t`Theme`, summary: t`Dark today; a warm light theme is coming.`,
-    description: t`Dark today; a warm light theme is in progress.`,
-    keywords: 'dark light colours colors' },
+  { id: 'theme', group: 'appearance', name: t`Theme`, summary: t`How Orfeo looks. More themes and your own colours in Settings.`,
+    description: t`Choose how Orfeo looks, then change any of the theme's six colours to your taste. Orfeo makes every other shade from them. System is Dark or Light, whichever your computer is set to, and changes with it.\nThe notes keep their colours, a little deeper or brighter where the background needs it.`,
+    keywords: 'theme system automatic auto follow computer dark light grey gray medium lagoon teal plum colours colors custom own contrast bright note name colour blind blindness color' },
   { id: 'handColors', group: 'appearance', name: t`Hand colours`, summary: t`Pick the colours for your left and right hand.`,
     description: t`The colours that show which hand plays each note, on the piano roll, the keyboard and the split preview.\nPick a ready-made pair or your own. Bright, Sky and Mint stay easy to tell apart with colour blindness.`,
     keywords: 'hand colours colors left right palette colour blind colorblind color blindness custom pink blue split' },
   { id: 'appZoom', group: 'appearance', name: t`App Zoom`, summary: t`Make everything in Orfeo bigger or smaller.`,
     description: t`Makes everything in Orfeo bigger or smaller. Ctrl + / Ctrl − / Ctrl 0 work exactly as in a web browser. Click reset to go back to 100%.`,
     keywords: 'zoom scale size bigger smaller ctrl' },
-  { id: 'fitToWindow', group: 'appearance', name: t`Fit to small windows`, summary: t`Everything shrinks to fit a small window.`,
-    description: t`Turn on to shrink everything in Orfeo just enough to fit a small window.\nOff, a small window shows everything at full size and cuts off what doesn't fit.`,
-    keywords: 'fit window small screen laptop shrink scale size zoom resize' },
+  { id: 'fitToWindow', group: 'appearance', name: t`Fit to the window`, summary: t`Everything shrinks to fit a small window and grows on a large screen.`,
+    description: t`Turn on to size everything in Orfeo to the window: smaller in a small window, bigger on a large screen, up to 150%.\nOff, everything stays at its normal size, and a small window cuts off what doesn't fit.`,
+    keywords: 'fit window small large big screen monitor laptop 1440 4k shrink grow scale size zoom resize' },
   { id: 'tooltips', group: 'appearance', name: t`Tooltips`, summary: t`Hints that pop up when you point at a control.`,
     description: t`The hints that pop up when you point at a button, knob or icon. Turn them off once you know your way around.\nA knob still shows its value while you turn it.`,
     keywords: 'tooltips hints help hover popup tips' },
@@ -319,9 +338,9 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
   { id: 'liveResponse', group: 'midi', name: t`Playing live`, summary: t`How quickly a key you play is heard.`,
     description: t`How quickly the keys you play are heard depends on the sound engine and the sound card.`,
     keywords: 'latency delay lag responsiveness buffer low latency balanced stable crackle exclusive auto usb' },
-  { id: 'latencyOffset', group: 'midi', name: t`Audio delay offset`, summary: t`Line the screen up with what you hear.`,
-    description: t`Orfeo measures how late your sound output plays and lights keys, counts in and reads taps to match. If it still feels off — Bluetooth headphones, or General MIDI played through an external instrument — shift it here. This moves the picture, not the sound: no setting can make a note arrive sooner.`,
-    keywords: 'latency delay offset compensation sync bluetooth calibrate' },
+  { id: 'latencyOffset', group: 'midi', name: t`Audio delay offset`, summary: t`Line up a song's key lights with what you hear.`,
+    description: t`For when a song's keys light up earlier or later than you hear them. It moves the lights and the chord name, never the sound. Keys you play yourself always light up at once.\n\n**Start at 0:** Orfeo already measures your sound output, and with wired headphones or speakers that's usually right.\n\n**To set it:** play a slow song with a clear beat and watch the keys.\n• Keys light up **before** the sound: press **+**.\n• Keys light up **after** the sound: press **−**.\nGo 10 ms at a time until they match. With Bluetooth headphones, try **+50 ms** first.\nThe count-in, tap tempo and practice mode's timing follow it too.`,
+    keywords: 'lights early late picture latency delay offset compensation sync bluetooth calibrate' },
   { id: 'gmOutput', group: 'midi', name: t`General MIDI sound`, summary: t`Play General MIDI through Orfeo or an external instrument.`,
     description: t`General MIDI plays through Orfeo's own synth. Choose a connected instrument here to hear it through a digital piano's or sound module's own sounds instead.`,
     keywords: 'gm general midi output port device sound module digital piano external' },
@@ -370,6 +389,15 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
     keywords: 'reddit github forum help manual docs community' },
 
   // ── Dev Tools (dev mode only): plain strings, kept out of the translations
+  { id: 'devTheme', group: 'devtools', name: 'Theme preview', summary: 'Try any theme, or 2.0 as released, without saving.',
+    description: 'Shows a theme on the whole app without saving it: the three themes, 2.0 exactly as released, or six colours you paste. Pick two to compare and press F8 to flip between them on the same screen. The contrast line shows the weakest pair on any background.',
+    keywords: 'dev test theme colours colors contrast compare preview' },
+  { id: 'devWindowFit', group: 'devtools', name: 'Window fit', summary: 'See how big Orfeo is drawn, and pretend a large or upright screen.',
+    description: 'Shows the window size, how much Orfeo is shrunk or grown to fit it, and your own zoom on top. Pretend a 2560 × 1440, ultrawide or 4K screen to see everything at the size it would have there (up to 150%). Upright window pulls the window into the shape of a monitor turned on its side. Saves nothing; Real size or a restart goes back.',
+    keywords: 'dev test window fit scale large screen monitor upright portrait vertical 1440 4k ultrawide grow shrink zoom' },
+  { id: 'devTablet', group: 'devtools', name: 'Tablet screen', summary: 'Open the tablet or phone page here, and test a slow Wi-Fi.',
+    description: 'Opens the page a tablet or phone sees in a window on this computer, at tablet or phone size (turn on Settings › Practice › Second screen first). Add a pretend Wi-Fi delay or a 1-second dropout to see the tablet catch up. Shows how many messages go out each second. Saves nothing.',
+    keywords: 'dev test tablet phone remote second screen wifi delay qr' },
   { id: 'devKeyboard', group: 'devtools', name: 'Simulated keyboards', summary: 'Plug in a pretend keyboard and play it.',
     description: 'Plug a simulated USB keyboard in and out, and play chords, runs, pedals, wheels and the awkward cases (a double key, unplugging mid-note) through the same path as a real one.',
     keywords: 'dev test simulator midi keyboard plug' },
@@ -427,9 +455,15 @@ with octave buttons to move them. Notes beyond their edges show fainter on the k
   { id: 'devOpenWith', group: 'devtools', name: 'Double click', summary: 'Open a song as the system would.',
     description: 'Opens a song exactly as a double click on a MIDI file in the system would, through the same path.',
     keywords: 'dev test open with double click file association' },
+  { id: 'devFixTiming', group: 'devtools', name: 'Fix timing', summary: 'Try the FIX panel on any song.',
+    description: 'Makes the open song look wrong (its bars slide off the beat and the amber dot shows), so Fix timing has something to fix, and says what Orfeo found. Nothing is saved; opening the song again puts it right.',
+    keywords: 'dev test fix timing tempo bars beat dot warning' },
   { id: 'devSupportNote', group: 'devtools', name: 'Support note', summary: 'Show the note and the new-version dot.',
     description: 'Shows the small note that offers ways to support Orfeo, in its usual and Microsoft Store forms, and the dot on the update button.',
     keywords: 'dev test support note store update dot' },
+  { id: 'devWhatsNew', group: 'devtools', name: "What's new card", summary: 'Show the card people see after an update.',
+    description: "Shows the card people see once after an update, with this version's three features, or samples while they aren't written yet. Nothing is saved.",
+    keywords: 'dev test whats new update card features popup' },
   { id: 'devChoppedNotes', group: 'devtools', name: 'Chopped notes', summary: 'Chop long notes into short ones, to try joining them.',
     description: 'In the open Note Editor, chops every long note into sixteenths (to try Join notes) or into very short ones (to try the Lesson arranger), as a damaged file would arrive. One undo step; nothing is saved unless you press Save.',
     keywords: 'dev test chop join merge split notes editor' },
@@ -449,7 +483,8 @@ Your Library, tags, favourites, tapped tempos, playlist and practice history sta
 export const SETTING_BY_ID = Object.fromEntries(SETTINGS.map(s => [s.id, s])) as Record<SettingId, SettingInfo>
 
 // ── Quick Settings: the drawing's shortlist, in its order. A { heading }
-// entry is a small sub-heading row (the Keyboard group's "Labels"). ─────
+// entry is a small sub-heading row (the Keyboard group's "Labels"). Setup
+// keeps the window's group order. ─────
 export type QuickItem = SettingId | { heading: string }
 export const QUICK_LAYOUT: Record<SettingsGroupId, QuickItem[]> = {
   'audio': ['soundEngine'],
@@ -460,7 +495,7 @@ export const QUICK_LAYOUT: Record<SettingsGroupId, QuickItem[]> = {
   'notation': ['displaySystem', 'accidentals'],
   'keyboard': ['keyRange', 'showOctaves', 'showNoteNames'],
   'piano-roll': ['rollZoom', 'barNumbers', 'playbar'],
-  'appearance': ['appZoom', 'tooltips'],
+  'appearance': ['theme', 'appZoom', 'tooltips'],
   'language': [],
   'community': [],
   'reset': [],

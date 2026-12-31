@@ -18,7 +18,7 @@ import { getDelayBreakdown, getStats, counters, exportPerformanceLog, clearDiagn
 import { sim, simAvailable, autoPlugModel, setAutoPlugModel } from '../../../utils/midiSimulator'
 import { confirmDialog } from '../../../utils/confirmController'
 import { useNativeAudio } from '../../../audio/nativeClient'
-import { NATIVE_AVAILABLE } from './audio'
+import { IS_LINUX, LOW_LATENCY_ON_OFF, NATIVE_AVAILABLE } from '../../../utils/platform'
 import type { SettingDef } from '../types'
 
 const set = (p: Parameters<ReturnType<typeof useMidiSettings.getState>['set']>[0]) => useMidiSettings.getState().set(p)
@@ -79,7 +79,7 @@ function ActivityLight({ at, connected }: { at?: number; connected: boolean }) {
   const ref = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!at || !ref.current) return
-    ref.current.animate([{ background: 'var(--text-amber)', boxShadow: '0 0 6px var(--text-amber)' }, { background: 'var(--status-success, #4caf50)', boxShadow: 'none' }], { duration: 350, easing: 'ease-out' })
+    ref.current.animate([{ background: 'var(--accent-fill)', boxShadow: '0 0 6px var(--text-amber)' }, { background: 'var(--status-success, #4caf50)', boxShadow: 'none' }], { duration: 350, easing: 'ease-out' })
   }, [at])
   return <span ref={ref} style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: connected ? 'var(--status-success, #4caf50)' : 'var(--state-disabled)' }} />
 }
@@ -329,7 +329,7 @@ function SimLitKeys({ low, high, lit }: { low: number; high: number; lit: Map<nu
           <div key={n} title={String(n)} style={{
             position: 'absolute', left: `${k.x * 100}%`, width: `${k.width * 100}%`, top: 0, height: black ? '60%' : '100%', zIndex: black ? 1 : 0,
             boxSizing: 'border-box', borderRight: black ? 'none' : '1px solid var(--key-white-border)',
-            background: c ? `rgb(${c[0]}, ${c[1]}, ${c[2]})` : black ? 'var(--border-row)' : 'var(--key-white-bg)',
+            background: c ? `rgb(${c[0]}, ${c[1]}, ${c[2]})` : black ? 'var(--key-black-bg)' : 'var(--key-white-bg)',
           }} />
         )
       })}
@@ -394,13 +394,20 @@ function LiveResponseControl() {
   const started = getStartedStable()  // null until the Studio engine has started
   const nativeExclusive = useMidiSettings(s => s.nativeExclusive)
   const autoLow = useMidiSettings(s => s.autoLowLatency)
+  const onJack = useNativeAudio(s => s.status?.onJack ?? false)
   const heading = (s: string) => <div style={{ fontSize: 9, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-amber)', marginBottom: 6 }}>{s}</div>
   return (
     <div style={{ display: 'grid', rowGap: 14 }}>
       <div style={{ minWidth: 0 }}>
         {heading(engine === 'gm' ? t`With GM` : engine === 'native' ? t`With Native` : t`With Studio`)}
         {engine === 'gm' && <HelpText>{t`GM plays your keys at once: there's nothing between your keys and the synth.`}</HelpText>}
-        {engine === 'native' && <HelpText>{nativeExclusive
+        {engine === 'native' && <HelpText>{onJack
+          ? t`Native plays into your JACK server: the delay follows from JACK's own buffer size.`
+          : LOW_LATENCY_ON_OFF
+          ? (nativeExclusive
+            ? t`Native is in Low latency mode: it asks for the smallest sound buffer, the shortest delay this computer can do.`
+            : t`Native uses a larger sound buffer, which adds a little delay. For the shortest delay turn on Low latency mode under Settings › Audio › Sound engine.`)
+          : nativeExclusive
           ? t`Native is in Exclusive mode: your keys go straight to the sound card, the shortest delay this computer can do.`
           : t`Native is sharing the sound card with other apps, which adds Windows' usual delay. For the shortest delay choose Exclusive under Settings › Audio › Sound engine.`}</HelpText>}
         {engine === 'samples' && (
@@ -420,10 +427,14 @@ function LiveResponseControl() {
       {NATIVE_AVAILABLE && (
         <div style={{ minWidth: 0 }}>
           {heading(t`When a keyboard is plugged in`)}
-          <SwitchRow label={t`Auto-switch to Exclusive`} value={autoLow} onChange={x => set({ autoLowLatency: x })} />
-          <HelpText>{t`Recommended when you play along on a keyboard and nothing else on the computer needs sound.`}</HelpText>
-          <HelpText><b style={{ fontWeight: 600, fontStyle: 'normal', color: 'var(--text-default)' }}>{t`Keyboard plugged in:`}</b> {t`Native switches to Exclusive, for the shortest delay.`}</HelpText>
-          <HelpText><b style={{ fontWeight: 600, fontStyle: 'normal', color: 'var(--text-default)' }}>{t`Keyboard unplugged:`}</b> {t`once no keyboard is plugged in any more, Native switches back to Shared.`}</HelpText>
+          <SwitchRow label={LOW_LATENCY_ON_OFF ? t`Auto-switch to Low latency` : t`Auto-switch to Exclusive`} value={autoLow} onChange={x => set({ autoLowLatency: x })} />
+          <HelpText>{IS_LINUX
+            ? t`Recommended when you play along on a keyboard. It makes no difference while Native plays into JACK.`
+            : LOW_LATENCY_ON_OFF
+            ? t`Recommended when you play along on a keyboard.`
+            : t`Recommended when you play along on a keyboard and nothing else on the computer needs sound.`}</HelpText>
+          <HelpText><b style={{ fontWeight: 600, fontStyle: 'normal', color: 'var(--text-default)' }}>{t`Keyboard plugged in:`}</b> {LOW_LATENCY_ON_OFF ? t`Native turns on Low latency mode, for the shortest delay.` : t`Native switches to Exclusive, for the shortest delay.`}</HelpText>
+          <HelpText><b style={{ fontWeight: 600, fontStyle: 'normal', color: 'var(--text-default)' }}>{t`Keyboard unplugged:`}</b> {LOW_LATENCY_ON_OFF ? t`once no keyboard is plugged in any more, Native turns Low latency mode off again.` : t`once no keyboard is plugged in any more, Native switches back to Shared.`}</HelpText>
           <HelpText>{t`Switched off, Native stays in the mode you choose.`}</HelpText>
         </div>
       )}
@@ -592,7 +603,8 @@ function DelayCheckControl() {
   const b = getDelayBreakdown()
   const st = getStats()
   const nativeMode = useNativeAudio(s => s.status?.mode)
-  const shared = engine === 'native' && nativeMode === 'shared'
+  const onJack = useNativeAudio(s => s.status?.onJack ?? false)
+  const shared = engine === 'native' && nativeMode === 'shared' && !onJack
   // Not Row: its label column can shrink to nothing, so a long value ran over
   // the label. Here the label keeps its longest word and the value wraps.
   const line = (label: string, value: string, strong?: boolean) => (
@@ -610,6 +622,7 @@ function DelayCheckControl() {
       {line(t`Key reaching Orfeo`, st.avgInputMs !== null ? `${ms(st.avgInputMs, 1)} (${t`worst`} ${ms(st.worstInputMs, 1)})`
         : st.implausibleInputs ? t`not measurable` : '—')}
       {line(t`Orfeo handling the key`, st.avgHandleMs === null ? '—' : `${ms(st.avgHandleMs, 1)} (${t`worst`} ${ms(st.worstHandleMs, 1)})`)}
+      {line(t`Key lighting up on the screen`, st.avgLightMs === null ? '—' : `${ms(st.avgLightMs, 1)} (${t`worst`} ${ms(st.worstLightMs, 1)})`)}
       {line(t`Synth getting its turn`, b.externalOutput ? t`external` : `≤ ${ms(b.synthBlockMs, 1)}`)}
       {line(engine === 'samples' ? t`Compressor & limiter` : t`Sound processing`, ms(b.chainMs))}
       {line(shared ? t`Sound output (shared with other apps)` : t`Sound output (system + sound card)`, b.outputMs === null ? t`not measurable` : ms(b.outputMs))}

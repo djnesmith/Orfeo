@@ -18,7 +18,10 @@ import { songKey as computeSongKey } from '../utils/songIdentity'
 import { applyTempoCorrection, sanitizeCorrections, correctionToSong, correctionToFile, type SongTempoCorrection } from '../utils/tempoCorrection'
 import { prepareSong } from '../utils/prepareSong'
 import { TRUST_VERSION, type TrustResult } from '../utils/tempoTrust'
-import { velocityDropRatio, suggestCompressorPreset } from '../utils/velocityAnalysis'
+import { systemTheme } from '../theme/systemTheme'
+import { rememberedTheme, rememberedEdits, rememberedFollows, type ColourSight } from '../theme/applyTheme'
+import { isThemeId, readThemeEdits, type ThemeId, type ThemeKey, type ThemeBase, type ThemeEdit, type ThemeEdits } from '../theme/themes'
+import { DEFAULT_EDIT_MARKS, readEditMarks, type EditMarks } from '../utils/editMarks'
 import { applyHandColors, isHex, handHex, followedHandColor, DEFAULT_HAND_LH, DEFAULT_HAND_RH } from '../utils/handPalette'
 import { HAND_ASSIGN_GROUPS, focusRole } from '../utils/keyboardGroups'
 import type { TrackBaseline } from '../utils/unsavedChanges'
@@ -31,7 +34,9 @@ import { addToQueue, removeFromQueue, moveInQueue, followOpenSong, remapQueue, r
 import { clampLibraryWidth, LIBRARY_MIN_WIDTH } from '../utils/libraryWidth'
 import { PIANO_RANGES, viewOfRange, isPortableSize, clampOctave, type KeyView } from '../utils/keyLayout'
 import { toursFromPrefs, type TourId, type ToursSeen } from '../utils/tours'
+import { minorOf, type WhatsNewEntry } from '../utils/whatsNew'
 import { syncMutedOnRoll } from '../utils/trackShown'
+import { NATIVE_AVAILABLE } from '../utils/platform'
 
 // ── Focus mode: every track's mute + eye from just before Focus went on, so
 // the second click puts back exactly what you had. Null while Focus is off.
@@ -107,7 +112,19 @@ interface OrfeoStore {
   accidentals: Accidentals
   zoomLevel: number
   appTheme: AppTheme
+  themeEdits: ThemeEdits               // the user's own colours and contrast, per theme (theme/themes.ts)
+  setThemeEdit: (id: ThemeId, edit: ThemeEdit | null) => void
+  noteColourBy: 'hand' | 'name'        // falling notes and keys: the hands' / tracks' colours, or one colour per note name
+  setNoteColourBy: (v: 'hand' | 'name') => void
+  colourSight: ColourSight             // seeing Orfeo as with colour blindness: a check, never saved
+  setColourSight: (v: ColourSight) => void
+  // Dev Tools' theme preview: shown on the whole app, never saved (null = the saved theme)
+  devTheme: ThemeKey | ThemeBase | null
+  setDevTheme: (t: ThemeKey | ThemeBase | null) => void
   showBarNumbers: boolean
+  // Second screen (Settings › Practice): practice mode on a tablet, a phone as a remote (remote/)
+  tabletScreen: boolean
+  setTabletScreen: (on: boolean) => void
   setNoteNaming: (naming: NoteNaming) => void
   // Sargam: where Sa sits ('auto' = the song's key as heard, or a pitch class 0–11 set by hand) and the script
   sargam: { sa: 'auto' | number; script: SargamScript }
@@ -171,6 +188,13 @@ interface OrfeoStore {
   tourActive: TourId | null
   startTour: (id: TourId) => void
   endTour: () => void
+  // the "What's new" card after an update (utils/whatsNew.ts): the saved x.y
+  // mark, the open card (preview never saves), and whether it showed this launch
+  whatsNewSeen: string | null
+  whatsNewOpen: { entry: WhatsNewEntry; preview: boolean } | null
+  whatsNewShown: boolean
+  openWhatsNew: (entry: WhatsNewEntry, preview?: boolean) => void
+  closeWhatsNew: () => void
 
   chordExplorerOpen: boolean
   chordExplorerMinimized: boolean
@@ -242,6 +266,10 @@ interface OrfeoStore {
   // Settings › Practice › Practice mode (dev mode only until 2.0)
   practiceModeEnabled: boolean
   setPracticeModeEnabled: (v: boolean) => void
+  practiceButtonEnabled: boolean           // the Practice button by the play controls, and the gentle blinking
+  setPracticeButtonEnabled: (v: boolean) => void
+  themeFollowsSystem: boolean              // Theme › System: appTheme is then Dark or Light, as the computer is (App.tsx)
+  setThemeFollowsSystem: (v: boolean) => void
   practiceSummaryEnabled: boolean          // practice mode: a few words on how it went, after playing
   scoreOptions: ScoreOptions               // practice mode: how the score is written and looks (Settings › Score)
   setScoreOptions: (patch: Partial<ScoreOptions>) => void
@@ -395,18 +423,10 @@ interface OrfeoStore {
   masterCompPreset: number
   setMasterCompPreset: (v: number) => void
 
-  // ── Auto-Level on load — off by default (a new file's playback shouldn't
-  // change unexpectedly for existing users). When on, setMidi() analyzes the
-  // newly-loaded file's velocity fluctuation (src/utils/velocityAnalysis.ts)
-  // and, if it dips enough to be worth it, enables the compressor and bumps
-  // its preset up to at least what the analysis suggests — never down, so
-  // it only ever adds correction, never undoes a stronger preset the user
-  // already had set for a reason. ──────────────────────────────────────────
-  autoLevelOnLoad: boolean
-  setAutoLevelOnLoad: (v: boolean) => void
-
   audioEngine: 'gm' | 'samples' | 'native'
   setAudioEngine: (engine: 'gm' | 'samples' | 'native') => void
+  nativeOutput: 'system' | 'jack'   // Native on Linux: the system's output, or a running JACK server
+  setNativeOutput: (output: 'system' | 'jack') => void
 
   chordPrompterEnabled: boolean
   chordPrompterOpen: boolean
@@ -545,6 +565,7 @@ interface OrfeoStore {
   // keyboard" (track.showOnKeyboard) — same tracks real playback already
   // lights, just also live while paused. Never touches actual playback
   // lighting (untouched, still purely engine-driven). Off by default.
+  // Normal playback only: practice mode always does it (Keyboard.tsx).
   reflectPianoRollOnKeyboard: boolean
   setReflectPianoRollOnKeyboard: (v: boolean) => void
 
@@ -650,6 +671,9 @@ interface OrfeoStore {
   handColorLH: string
   handColorRH: string
   setHandColors: (lh: string, rh: string) => void
+  // Note Editor outlines (Settings › Editing): selected and edited notes
+  editMarks: EditMarks
+  setEditMarks: (change: Partial<EditMarks>) => void
   // Orfeo's own tooltips (hints on hover); live value readouts while dragging stay
   tooltipsEnabled: boolean
   setTooltipsEnabled: (v: boolean) => void
@@ -663,7 +687,7 @@ interface OrfeoStore {
   // always; on: a muted track's notes stay on the roll only). TEMPORARY, asked for by players until practice
   // mode (2.0) ships: review whether to keep it at the 2.0 release
   mutedOnRoll: boolean
-  fitToWindow: boolean                     // the whole app shrinks just enough to fit a small window (main.ts FIT_DESIGN)
+  fitToWindow: boolean                     // the whole app shrinks to fit a small window and grows on a large screen (electron/windowFit.ts)
   setFitToWindow: (v: boolean) => void
   setMutedOnRoll: (v: boolean) => void
   setAutoCollapseDrawers: (v: boolean) => void
@@ -817,19 +841,6 @@ export const useStore = create<OrfeoStore>((set, get) => ({
       loopEnd: null,
       loopRegionActive: false,
     })
-
-    // ── Auto-Level on load (Settings → Audio) — analyze this file's velocity
-    // fluctuation and, if it dips enough to be worth it, make sure the
-    // compressor is on and bumped to at least the suggested preset. Never
-    // lowers an existing stronger preset — this only ever adds correction,
-    // it never undoes a choice the user already made for a reason. ─────────
-    if (get().autoLevelOnLoad) {
-      const suggested = suggestCompressorPreset(velocityDropRatio(midi.tracks))
-      if (suggested !== null) {
-        if (!get().masterCompEnabled) set({ masterCompEnabled: true })
-        if (get().masterCompPreset < suggested) set({ masterCompPreset: suggested })
-      }
-    }
   },
 
   playbackState: 'stopped',
@@ -895,8 +906,21 @@ export const useStore = create<OrfeoStore>((set, get) => ({
   noteNaming: 'english',
   accidentals: 'flat',
   zoomLevel: 1,
-  appTheme: 'dark',
+  appTheme: rememberedTheme(),
+  themeEdits: rememberedEdits(),
+  setThemeEdit: (id, edit) => set(s => {
+    const { [id]: _, ...rest } = s.themeEdits
+    return { themeEdits: readThemeEdits(edit ? { ...rest, [id]: edit } : rest) }
+  }),
+  noteColourBy: 'hand',
+  setNoteColourBy: (noteColourBy) => set({ noteColourBy }),
+  colourSight: '',
+  setColourSight: (colourSight) => set({ colourSight }),
+  devTheme: null,
+  setDevTheme: (devTheme) => set({ devTheme }),
   showBarNumbers: true,
+  tabletScreen: false,
+  setTabletScreen: (tabletScreen) => set({ tabletScreen }),
   setNoteNaming: (noteNaming) => set({ noteNaming }),
   sargam: { sa: 'auto', script: 'latin' },
   setSargam: (p) => set(s => ({ sargam: { ...s.sargam, ...p } })),
@@ -953,6 +977,19 @@ export const useStore = create<OrfeoStore>((set, get) => ({
   startTour: (tourActive) => set({ tourActive }),
   // ending a tour, by Done, Skip or Esc, counts it as seen
   endTour: () => set((s) => (s.tourActive ? { toursSeen: { ...s.toursSeen, [s.tourActive]: true }, tourActive: null } : {})),
+  whatsNewSeen: null,
+  whatsNewOpen: null,
+  whatsNewShown: false,
+  openWhatsNew: (entry, preview = false) => set(preview ? { whatsNewOpen: { entry, preview: true } } : { whatsNewOpen: { entry, preview: false }, whatsNewShown: true }),
+  // closing the card itself marks this x.y as seen; a preview saves nothing
+  closeWhatsNew: () => {
+    const open = get().whatsNewOpen
+    set({ whatsNewOpen: null })
+    if (!open || open.preview) return
+    const whatsNewSeen = minorOf(__APP_VERSION__)
+    set({ whatsNewSeen })
+    window.electronAPI?.setPrefs?.({ whatsNewSeen })?.catch?.(() => {})
+  },
 
   chordExplorerOpen: false,
   chordExplorerMinimized: false,
@@ -1037,13 +1074,11 @@ export const useStore = create<OrfeoStore>((set, get) => ({
   masterCompPreset: 1,
   setMasterCompPreset: (masterCompPreset) => set({ masterCompPreset: Math.max(0, Math.min(4, Math.round(masterCompPreset))) }),
 
-  autoLevelOnLoad: false,
-  setAutoLevelOnLoad: (autoLevelOnLoad) => set({ autoLevelOnLoad }),
 
   resetAll: () => {
     ;(window as any).__orfeoPlayer?.stop?.()
     set({
-      midi: null, tracks: [], barStarts: [],
+      midi: null, tracks: [], barStarts: [], songKey: null,
       bpm: 120, originalBpm: 120, detectedKey: null,
       activeKeys: new Set(), activeKeyColors: new Map(),
       explorerKeys: new Set(), explorerKeyColors: new Map(),
@@ -1061,11 +1096,17 @@ export const useStore = create<OrfeoStore>((set, get) => ({
 
   audioEngine: 'gm',
   setAudioEngine: (audioEngine) => set({ audioEngine }),
+  nativeOutput: 'system',
+  setNativeOutput: (nativeOutput) => set({ nativeOutput }),
 
   noteEditorEnabled: true,
   setNoteEditorEnabled: (noteEditorEnabled) => set({ noteEditorEnabled }),
   practiceModeEnabled: true,
   setPracticeModeEnabled: (practiceModeEnabled) => set({ practiceModeEnabled }),
+  practiceButtonEnabled: true,
+  setPracticeButtonEnabled: (practiceButtonEnabled) => set({ practiceButtonEnabled }),
+  themeFollowsSystem: rememberedFollows(),
+  setThemeFollowsSystem: (themeFollowsSystem) => set({ themeFollowsSystem, ...(themeFollowsSystem ? { appTheme: systemTheme() } : {}) }),
   practiceSummaryEnabled: true,
   scoreOptions: DEFAULT_SCORE_OPTIONS,
   setScoreOptions: (patch) => set((s) => ({ scoreOptions: { ...s.scoreOptions, ...patch } })),
@@ -1458,6 +1499,8 @@ export const useStore = create<OrfeoStore>((set, get) => ({
       return c ? { ...t, color: c } : t
     }) }))
   },
+  editMarks: DEFAULT_EDIT_MARKS,
+  setEditMarks: (change) => set((s) => ({ editMarks: readEditMarks({ ...s.editMarks, ...change }) })),
   tooltipsEnabled: true,
   setTooltipsEnabled: (tooltipsEnabled) => set({ tooltipsEnabled }),
   supportNoteEnabled: true,
@@ -1558,22 +1601,27 @@ export function applySamplesIntroducedPref(
   if (prefs.audioEngine === 'samples') store.setSamplesIntroduced(true)
 }
 
+// ── The library's songs and the demo songs. Reading the folder can take a while,
+// or wait for the player's answer (macOS asks before an app may read Documents),
+// so nothing else at startup waits for it. ────────────────────────────────────
+async function restoreLibraryFiles(folder: string | undefined) {
+  if (folder) {
+    const files = await window.electronAPI.scanMidiFolder(folder)
+    // another folder may have been chosen meanwhile
+    if (!useStore.getState().libraryFolder) useStore.getState().setLibraryFolderAndFiles(folder, files)
+  }
+  // ── Always load demo files so they appear even before a library is chosen ─
+  const demoFolder = await window.electronAPI.getDemoFolder?.()
+  if (demoFolder) useStore.getState().setDemoFiles(await window.electronAPI.scanMidiFolder(demoFolder))
+}
+
 // ── Restore persisted library on startup ──────────────────────────────────────
 async function restoreLibraryPrefs() {
   try {
     const prefs = await window.electronAPI?.getPrefs?.()
     if (!prefs) return
     const store = useStore.getState()
-    if (prefs.libraryFolder) {
-      const files = await window.electronAPI.scanMidiFolder(prefs.libraryFolder)
-      store.setLibraryFolderAndFiles(prefs.libraryFolder, files)
-    }
-    // ── Always load demo files so they appear even before a library is chosen ─
-    const demoFolder = await window.electronAPI.getDemoFolder?.()
-    if (demoFolder) {
-      const demoFiles = await window.electronAPI.scanMidiFolder(demoFolder)
-      store.setDemoFiles(demoFiles)
-    }
+    void restoreLibraryFiles(prefs.libraryFolder).catch(e => console.error('[Orfeo] restoreLibraryFiles:', e))
     if (Array.isArray(prefs.libraryFavourites)) {
       prefs.libraryFavourites.forEach((p: string) => store.toggleFavourite(p))
     }
@@ -1609,14 +1657,17 @@ async function restoreLibraryPrefs() {
     if (typeof prefs.masterVolume === 'number') store.setMasterVolume(prefs.masterVolume)
     if (typeof prefs.masterCompEnabled === 'boolean') store.setMasterCompEnabled(prefs.masterCompEnabled)
     if (typeof prefs.masterCompPreset === 'number') store.setMasterCompPreset(prefs.masterCompPreset)
-    if (typeof prefs.autoLevelOnLoad === 'boolean') store.setAutoLevelOnLoad(prefs.autoLevelOnLoad)
     if (prefs.audioEngine === 'samples') store.setAudioEngine('samples')
-    // Native (beta) is Windows-only; elsewhere fall back to Samples
-    if (prefs.audioEngine === 'native') store.setAudioEngine(navigator.userAgent.includes('Windows') ? 'native' : 'samples')
+    // before the engine: Native starts with it
+    if (prefs.nativeOutput === 'jack') store.setNativeOutput('jack')
+    // Native (beta) runs on Windows, Linux and macOS; elsewhere fall back to Samples
+    if (prefs.audioEngine === 'native') store.setAudioEngine(NATIVE_AVAILABLE ? 'native' : 'samples')
     applySamplesIntroducedPref(prefs, store)
     if (typeof prefs.showBarNumbers === 'boolean') store.setShowBarNumbers(prefs.showBarNumbers)
+    if (typeof prefs.tabletScreen === 'boolean') store.setTabletScreen(prefs.tabletScreen)
     if (typeof prefs.noteEditorEnabled === 'boolean') store.setNoteEditorEnabled(prefs.noteEditorEnabled)
     if (typeof prefs.practiceModeEnabled === 'boolean') store.setPracticeModeEnabled(prefs.practiceModeEnabled)
+    if (typeof prefs.practiceButtonEnabled === 'boolean') store.setPracticeButtonEnabled(prefs.practiceButtonEnabled)
     if (typeof prefs.practiceSummaryEnabled === 'boolean') store.setPracticeSummaryEnabled(prefs.practiceSummaryEnabled)
     if (prefs.scoreOptions) useStore.setState({ scoreOptions: readScoreOptions(prefs.scoreOptions) })
     if (typeof prefs.practicePlaybar === 'boolean') store.setPracticePlaybar(prefs.practicePlaybar)
@@ -1667,6 +1718,7 @@ async function restoreLibraryPrefs() {
       useStore.setState({ toursSeen: tours.seen })
       // an existing user's settings: written down as seen, once
       if (tours.needsSave) window.electronAPI?.setPrefs?.({ tours: tours.seen })?.catch?.(() => {})
+      if (typeof prefs.whatsNewSeen === 'string') useStore.setState({ whatsNewSeen: prefs.whatsNewSeen })
     }
     {
       const tags: TagState = restoreTagState({ libraryTags: prefs.libraryTags, songTags: prefs.songTags, pinnedTags: prefs.pinnedTags })
@@ -1697,10 +1749,16 @@ async function restoreLibraryPrefs() {
     if (typeof prefs.stepThroughEnabled === 'boolean') store.setStepThroughEnabled(prefs.stepThroughEnabled)
     if (typeof prefs.exportAudioEnabled === 'boolean') store.setExportAudioEnabled(prefs.exportAudioEnabled)
     if (isHex(prefs.handColorLH) && isHex(prefs.handColorRH)) store.setHandColors(prefs.handColorLH, prefs.handColorRH)
+    if (prefs.editMarks) store.setEditMarks(readEditMarks(prefs.editMarks))
     if (typeof prefs.tooltipsEnabled === 'boolean') store.setTooltipsEnabled(prefs.tooltipsEnabled)
     if (typeof prefs.supportNoteEnabled === 'boolean') store.setSupportNoteEnabled(prefs.supportNoteEnabled)
     if (typeof prefs.explorerPausesPlayback === 'boolean') store.setExplorerPausesPlayback(prefs.explorerPausesPlayback)
     if (typeof prefs.mutedOnRoll === 'boolean') store.setMutedOnRoll(prefs.mutedOnRoll)
+    // 'warm' (an old placeholder that was never offered) reads as Dark
+    // always set: after Reset the prefs have no theme, and the page started from its own copy
+    store.setAppTheme(isThemeId(prefs.appTheme) ? prefs.appTheme : 'dark')
+    store.setThemeFollowsSystem(prefs.themeFollowsSystem === true)
+    useStore.setState({ themeEdits: readThemeEdits(prefs.themeEdits), noteColourBy: prefs.noteColourBy === 'name' ? 'name' : 'hand' })
     if (typeof prefs.fitToWindow === 'boolean') useStore.setState({ fitToWindow: prefs.fitToWindow })   // main read it at start
     if (typeof prefs.trackVuColorEnabled === 'boolean') store.setTrackVuColorEnabled(prefs.trackVuColorEnabled)
     if (typeof prefs.unsavedWarningEnabled === 'boolean') store.setUnsavedWarningEnabled(prefs.unsavedWarningEnabled)
@@ -1862,9 +1920,13 @@ let _prevSargam: unknown = null
 let _prevAccidentals: string | null = null
 let _prevMasterVolume: number | null = null
 let _prevAudioEngine: string | null = null
+let _prevNativeOutput: string | null = null
 let _prevShowBarNumbers: boolean | null = null
+let _prevTabletScreen: boolean | null = null
 let _prevNoteEditorEnabled:    boolean | null = null
 let _prevPracticeModeEnabled:  boolean | null = null
+let _prevPracticeButtonEnabled: boolean | null = null
+let _prevThemeFollowsSystem: boolean | null = null
 let _prevPracticeSummaryEnabled: boolean | null = null
 let _prevScoreOptions: ScoreOptions | null = null
 let _prevPracticePlaybar: boolean | null = null
@@ -1917,11 +1979,15 @@ let _prevAutoCollapseDrawers: boolean | null = null
 let _prevStepThroughEnabled: boolean | null = null
 let _prevExportAudioEnabled: boolean | null = null
 let _prevHandColors: string | null = null
+let _prevEditMarks: EditMarks | null = null
 let _prevTooltipsEnabled: boolean | null = null
 let _prevSupportNoteEnabled: boolean | null = null
 let _prevExplorerPausesPlayback: boolean | null = null
 let _prevMutedOnRoll: boolean | null = null
 let _prevFitToWindow: boolean | null = null
+let _prevAppTheme: AppTheme | null = null
+let _prevThemeEdits: ThemeEdits | null = null
+let _prevNoteColourBy: string | null = null
 let _prevTrackVuColorEnabled: boolean | null = null
 let _prevUnsavedWarningEnabled: boolean | null = null
 let _prevSaveTrackChangesEnabled: boolean | null = null
@@ -1941,7 +2007,6 @@ let _prevHitEffectColor: string | null | undefined = undefined
 let _prevSelectedSoundfont: string | null = null
 let _prevMasterCompEnabled: boolean | null = null
 let _prevMasterCompPreset: number | null = null
-let _prevAutoLevelOnLoad: boolean | null = null
 let _prevChordTrackingMode: string | null = null
 let _prevChordFollowSubMode: string | null = null
 let _prevChordFollowGroup: string | null | undefined = undefined
@@ -1957,9 +2022,13 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevAccidentals = state.accidentals
     _prevMasterVolume = state.masterVolume
     _prevAudioEngine = state.audioEngine
+    _prevNativeOutput = state.nativeOutput
     _prevShowBarNumbers = state.showBarNumbers
+    _prevTabletScreen = state.tabletScreen
     _prevNoteEditorEnabled = state.noteEditorEnabled
     _prevPracticeModeEnabled = state.practiceModeEnabled
+    _prevPracticeButtonEnabled = state.practiceButtonEnabled
+    _prevThemeFollowsSystem = state.themeFollowsSystem
     _prevPracticeSummaryEnabled = state.practiceSummaryEnabled
     _prevScoreOptions = state.scoreOptions
     _prevPracticePlaybar = state.practicePlaybar
@@ -2012,11 +2081,14 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevStepThroughEnabled = state.stepThroughEnabled
     _prevExportAudioEnabled = state.exportAudioEnabled
     _prevHandColors = state.handColorLH + state.handColorRH
+    _prevEditMarks = state.editMarks
     _prevTooltipsEnabled = state.tooltipsEnabled
     _prevSupportNoteEnabled = state.supportNoteEnabled
     _prevExplorerPausesPlayback = state.explorerPausesPlayback
     _prevMutedOnRoll = state.mutedOnRoll
     _prevFitToWindow = state.fitToWindow
+    _prevAppTheme = state.appTheme
+    _prevThemeEdits = state.themeEdits; _prevNoteColourBy = state.noteColourBy
     _prevTrackVuColorEnabled = state.trackVuColorEnabled
     _prevUnsavedWarningEnabled = state.unsavedWarningEnabled
     _prevSaveTrackChangesEnabled = state.saveTrackChangesEnabled
@@ -2036,7 +2108,6 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevSelectedSoundfont = state.selectedSoundfont
     _prevMasterCompEnabled = state.masterCompEnabled
     _prevMasterCompPreset = state.masterCompPreset
-    _prevAutoLevelOnLoad = state.autoLevelOnLoad
     _prevChordTrackingMode = state.chordTrackingMode
     _prevChordFollowSubMode = state.chordFollowSubMode
     _prevChordFollowGroup = state.chordFollowGroup
@@ -2053,11 +2124,14 @@ const _unsubPrefs = useStore.subscribe((state) => {
     state.masterVolume !== _prevMasterVolume ||
     state.masterCompEnabled !== _prevMasterCompEnabled ||
     state.masterCompPreset !== _prevMasterCompPreset ||
-    state.autoLevelOnLoad !== _prevAutoLevelOnLoad ||
     state.audioEngine !== _prevAudioEngine ||
+    state.nativeOutput !== _prevNativeOutput ||
     state.showBarNumbers !== _prevShowBarNumbers ||
+    state.tabletScreen !== _prevTabletScreen ||
     state.noteEditorEnabled !== _prevNoteEditorEnabled ||
     state.practiceModeEnabled !== _prevPracticeModeEnabled ||
+    state.practiceButtonEnabled !== _prevPracticeButtonEnabled ||
+    state.themeFollowsSystem !== _prevThemeFollowsSystem ||
     state.practiceSummaryEnabled !== _prevPracticeSummaryEnabled ||
     state.scoreOptions !== _prevScoreOptions ||
     state.practicePlaybar !== _prevPracticePlaybar ||
@@ -2110,11 +2184,15 @@ const _unsubPrefs = useStore.subscribe((state) => {
     state.stepThroughEnabled !== _prevStepThroughEnabled ||
     state.exportAudioEnabled !== _prevExportAudioEnabled ||
     state.handColorLH + state.handColorRH !== _prevHandColors ||
+    state.editMarks !== _prevEditMarks ||
     state.tooltipsEnabled !== _prevTooltipsEnabled ||
     state.supportNoteEnabled !== _prevSupportNoteEnabled ||
     state.explorerPausesPlayback !== _prevExplorerPausesPlayback ||
     state.mutedOnRoll !== _prevMutedOnRoll ||
     state.fitToWindow !== _prevFitToWindow ||
+    state.appTheme !== _prevAppTheme ||
+    state.themeEdits !== _prevThemeEdits ||
+    state.noteColourBy !== _prevNoteColourBy ||
     state.trackVuColorEnabled !== _prevTrackVuColorEnabled ||
     state.unsavedWarningEnabled !== _prevUnsavedWarningEnabled ||
     state.saveTrackChangesEnabled !== _prevSaveTrackChangesEnabled ||
@@ -2145,9 +2223,13 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevAccidentals = state.accidentals
     _prevMasterVolume = state.masterVolume
     _prevAudioEngine = state.audioEngine
+    _prevNativeOutput = state.nativeOutput
     _prevShowBarNumbers = state.showBarNumbers
+    _prevTabletScreen = state.tabletScreen
     _prevNoteEditorEnabled = state.noteEditorEnabled
     _prevPracticeModeEnabled = state.practiceModeEnabled
+    _prevPracticeButtonEnabled = state.practiceButtonEnabled
+    _prevThemeFollowsSystem = state.themeFollowsSystem
     _prevPracticeSummaryEnabled = state.practiceSummaryEnabled
     _prevScoreOptions = state.scoreOptions
     _prevPracticePlaybar = state.practicePlaybar
@@ -2200,11 +2282,14 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevStepThroughEnabled = state.stepThroughEnabled
     _prevExportAudioEnabled = state.exportAudioEnabled
     _prevHandColors = state.handColorLH + state.handColorRH
+    _prevEditMarks = state.editMarks
     _prevTooltipsEnabled = state.tooltipsEnabled
     _prevSupportNoteEnabled = state.supportNoteEnabled
     _prevExplorerPausesPlayback = state.explorerPausesPlayback
     _prevMutedOnRoll = state.mutedOnRoll
     _prevFitToWindow = state.fitToWindow
+    _prevAppTheme = state.appTheme
+    _prevThemeEdits = state.themeEdits; _prevNoteColourBy = state.noteColourBy
     _prevTrackVuColorEnabled = state.trackVuColorEnabled
     _prevUnsavedWarningEnabled = state.unsavedWarningEnabled
     _prevSaveTrackChangesEnabled = state.saveTrackChangesEnabled
@@ -2224,7 +2309,6 @@ const _unsubPrefs = useStore.subscribe((state) => {
     _prevSelectedSoundfont = state.selectedSoundfont
     _prevMasterCompEnabled = state.masterCompEnabled
     _prevMasterCompPreset = state.masterCompPreset
-    _prevAutoLevelOnLoad = state.autoLevelOnLoad
     _prevChordTrackingMode = state.chordTrackingMode
     _prevChordFollowSubMode = state.chordFollowSubMode
     _prevChordFollowGroup = state.chordFollowGroup
@@ -2239,11 +2323,14 @@ const _unsubPrefs = useStore.subscribe((state) => {
       masterVolume: state.masterVolume,
       masterCompEnabled: state.masterCompEnabled,
       masterCompPreset: state.masterCompPreset,
-      autoLevelOnLoad: state.autoLevelOnLoad,
       audioEngine: state.audioEngine,
+      nativeOutput: state.nativeOutput,
       showBarNumbers: state.showBarNumbers,
+      tabletScreen: state.tabletScreen,
       noteEditorEnabled: state.noteEditorEnabled,
       practiceModeEnabled: state.practiceModeEnabled,
+      practiceButtonEnabled: state.practiceButtonEnabled,
+      themeFollowsSystem: state.themeFollowsSystem,
       practiceSummaryEnabled: state.practiceSummaryEnabled,
       scoreOptions: state.scoreOptions,
       practicePlaybar: state.practicePlaybar,
@@ -2297,11 +2384,15 @@ const _unsubPrefs = useStore.subscribe((state) => {
       exportAudioEnabled: state.exportAudioEnabled,
       handColorLH: state.handColorLH,
       handColorRH: state.handColorRH,
+      editMarks: state.editMarks,
       tooltipsEnabled: state.tooltipsEnabled,
       supportNoteEnabled: state.supportNoteEnabled,
       explorerPausesPlayback: state.explorerPausesPlayback,
       mutedOnRoll: state.mutedOnRoll,
       fitToWindow: state.fitToWindow,
+      appTheme: state.appTheme,
+      themeEdits: state.themeEdits,
+      noteColourBy: state.noteColourBy,
       trackVuColorEnabled: state.trackVuColorEnabled,
       unsavedWarningEnabled: state.unsavedWarningEnabled,
       saveTrackChangesEnabled: state.saveTrackChangesEnabled,
@@ -2408,7 +2499,7 @@ if (import.meta.hot) {
 
 // ── Theme ─────────────────────────────────────────────────────────────────────
 // Exported so PianoRoll and App.tsx can read it without subscribing to full store
-export type AppTheme = 'dark' | 'warm'
+export type AppTheme = ThemeId
 
 /** The open song's Tap Tempo correction in song time (stored in the file's own
  *  seconds; a song opened with its empty bars skipped runs earlier) */

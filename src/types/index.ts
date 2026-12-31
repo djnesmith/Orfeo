@@ -283,6 +283,19 @@ declare global {
       connectNativeAudio:    () => Promise<{ ok: boolean; reason?: string }>
       nativeSoundfontPaths:  (extraId: string | null) => Promise<string[]>
       onNativeAudioHostExit: (fn: (code: number) => void) => void
+      // Tablet or phone — see src/remote/
+      remoteStart:     () => Promise<import('../remote/protocol').RemoteStatus>
+      remoteStop:      () => Promise<import('../remote/protocol').RemoteStatus>
+      remoteStatus:    () => Promise<import('../remote/protocol').RemoteStatus>
+      remoteRestart:   () => Promise<import('../remote/protocol').RemoteStatus>
+      remoteForget:    () => Promise<import('../remote/protocol').RemoteStatus>
+      /** Dev Tools: the tablet page in a window here, at tablet or phone size */
+      remoteTestWindow: (look: 'tablet' | 'phone') => Promise<boolean>
+      remoteBroadcast: (json: string) => void
+      remoteSong:      (json: string) => void
+      onRemoteAction:  (fn: (a: unknown) => void) => void
+      onRemoteDevices: (fn: (d: import('../remote/protocol').RemoteDevice[]) => void) => void
+      onRemoteJoin:    (fn: () => void) => void
       importSoundfont:     () => Promise<SoundfontId | null>
       onSoundfontProgress: (fn: (data: { id: SoundfontId; progress: number }) => void) => void
       offSoundfontProgress: () => void
@@ -301,11 +314,15 @@ declare global {
       resetLibrary:        (parts: string[]) => Promise<boolean>
       devFreshWindow:      () => Promise<string>
       devIsFreshWindow:    () => Promise<boolean>
+      devFitInfo:          () => Promise<{ w: number; h: number; fit: number; zoom: number; pretend: { w: number; h: number } | null } | null>
+      devUprightWindow:    (on: boolean) => Promise<void>
+      devFitPretend:       (size: { w: number; h: number } | null) => Promise<void>
       saveHandShare:       (name: string, bytes: Uint8Array) => Promise<string | null>
       copyMidiToLibrary:   (sourcePath: string, libraryFolder: string) => Promise<string>
       // Foreign format import cache
       getCachedImport:     (sourcePath: string, cachePath: string) => Promise<string | null>
       writeCachedImport:   (destPath: string, base64: string) => Promise<void>
+      updateCachedImport:  (destPath: string, base64: string) => Promise<boolean>
       // Auto-update (GitHub Releases)
       getUpdateInfo:       () => Promise<UpdateInfo>
       checkForUpdates:     () => Promise<void>
@@ -337,12 +354,14 @@ declare global {
 
 // ── How the "check for updates" button behaves for this build, decided once
 // in electron/main.ts and read by SettingsPanel on mount:
-//   'auto'   — installed Windows build: electron-updater does check→download→install.
+//   'auto'   — installed Windows build, Linux AppImage/.deb/.rpm: electron-updater does check→download→install.
 //   'store'  — Microsoft Store build: the Store updates it; the button opens the Store.
-//   'manual' — portable / macOS / Linux / dev: the button just opens downloadUrl (orfeo.cc/download).
+//   'manual' — portable / macOS / dev: the button just opens downloadUrl (orfeo.cc/download).
+// asksPassword: installing asks for the system password (Linux .deb/.rpm)
 export type UpdateInfo = {
   mode: 'auto' | 'store' | 'manual'
   downloadUrl: string
+  asksPassword?: boolean
 }
 
 // ── "Enjoying Orfeo?" note — decided in electron/main.ts: `store` = the
@@ -376,6 +395,18 @@ export interface TapSession {
   nearOriginal?: boolean     // tapped tempo is within ±3% of the file's own (offer "Original is fine")
   insert?: boolean           // a bar change at one point: what comes after it stays
   copiedFrom?: string        // bars copied from this file (copyBars.ts)
+  fix?: FixState             // the Fix timing panel (utils/fixTimingSession.ts)
+}
+
+export interface FixState {
+  stage: 'finding' | 'first' | 'marked' | 'all'   // how far Orfeo has got: bars, places to check, other choices
+  choices: import('../utils/fixTiming/bars').FoundBars[]
+  cur: number
+  kept: boolean              // the first choice is what the song has now
+  touched: boolean           // …and the player has changed it here (until then it stays exactly as kept)
+  tempoOnly: boolean         // …and it keeps the file's bars with another tempo number (TempoSegment.snap): nothing to move
+  spot: number | null        // the place being checked or tapped (index in the choice's places)
+  note: 'tapped' | 'few' | null
 }
 
 // ── Settings window / Quick Settings group ids — same keys the drawer's

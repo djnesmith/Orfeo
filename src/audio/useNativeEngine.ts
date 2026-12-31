@@ -12,12 +12,15 @@ import { NES } from '../utils/noteEditorState'
 import { pushHitEffect, amberHex } from '../utils/hitEffectQueue'
 import { isHomogeneousHandTrack } from '../utils/handColors'
 import { liveHandColor } from './liveHandColor'
-import { startNative, stopNative, nativeCall, isNativeRunning, useNativeAudio, onNativeRestart } from './nativeClient'
+import { clearKeyLights, lightKey, planLift } from './songKeyLights'
+import { startNative, stopNative, nativeCall, isNativeRunning, useNativeAudio, onNativeRestart, onNativeGiveUp } from './nativeClient'
 import { programTimeline } from './programTimeline'
 import { volumeRatio } from './songVolume'
+import { songLevel, strike } from './songLevel'
 import type { ControlEvent, ParsedTrack } from '../types'
 import { isShown } from '../utils/trackShown'
 import { clickBeats } from '../utils/clickBeats'
+import { IS_LINUX } from '../utils/platform'
 
 // Brings Native to the Studio engine's loudness at the same master volume.
 // Measured from the speakers at a low master volume, where neither engine's
@@ -109,11 +112,12 @@ function sendSong() {
   type E = [time: number, order: number, track: number, s: number, d1: number, d2: number]
   const ev: E[] = []
   let trackCount = 0
+  const level = songLevel(midi)
   for (const t of midi.tracks) {
     const ch = t.channel & 0x0f
     trackCount = Math.max(trackCount, t.index + 1)
     for (const n of t.notes) {
-      const vel = Math.max(1, Math.min(127, Math.round(n.velocity * 127)))
+      const vel = strike(n.velocity, level)
       ev.push([n.time, 2, t.index, 0x90 | ch, n.midi, vel])
       ev.push([n.time + Math.max(n.duration, 0.04), 0, t.index, 0x80 | ch, n.midi, 0])
     }
@@ -206,33 +210,14 @@ function sendTransportSettings() {
 const LOOKAHEAD_SEC = 1.5
 const REFILL_MS = 400
 const _timers: ReturnType<typeof setTimeout>[] = []
-const _keyTimers = new Map<number, ReturnType<typeof setTimeout>>()
 let _refill: ReturnType<typeof setInterval> | null = null
 let _vis: { startPerf: number; startSec: number; ratio: number; transpose: number; cursors: Map<number, number>; tracks: Tracks; midi: any; hasSolo: boolean; scope: string; homog: Map<number, boolean> } | null = null
-
-export function nativeLightKey(midiNum: number, color: string, durMs: number) {
-  const prev = _keyTimers.get(midiNum)
-  if (prev) clearTimeout(prev)
-  const { activeKeys, activeKeyColors } = useStore.getState()
-  const nk = new Set(activeKeys); nk.add(midiNum)
-  const nc = new Map(activeKeyColors); nc.set(midiNum, color)
-  useStore.setState({ activeKeys: nk, activeKeyColors: nc })
-  pushHitEffect(midiNum, color)
-  _keyTimers.set(midiNum, setTimeout(() => {
-    _keyTimers.delete(midiNum)
-    const { activeKeys: k, activeKeyColors: c } = useStore.getState()
-    const a = new Set(k); a.delete(midiNum)
-    const b = new Map(c); b.delete(midiNum)
-    useStore.setState({ activeKeys: a, activeKeyColors: b })
-  }, Math.max(50, durMs)))
-}
 
 function clearVisuals() {
   _timers.forEach(clearTimeout); _timers.length = 0
   if (_refill) { clearInterval(_refill); _refill = null }
-  _keyTimers.forEach(clearTimeout); _keyTimers.clear()
   _vis = null
-  useStore.setState({ activeKeys: new Set(), activeKeyColors: new Map() })
+  clearKeyLights()
 }
 
 function startVisuals(startSec: number) {
@@ -270,9 +255,11 @@ function refillVisuals() {
       const delay = Math.max(0, (n.time - now()) / v.ratio * 1000) + latencyMs
       const dur = Math.max(n.duration / v.ratio * 1000, 40)
       const key = n.midi + v.transpose
+      const lift = ts.showOnKeyboard ? planLift(key, delay) : null
+      if (lift) _timers.push(lift)
       _timers.push(setTimeout(() => {
         const color = liveHandColor(n, base, v.homog.get(t.index) ?? false)
-        if (ts.showOnKeyboard) nativeLightKey(key, color, Math.min(dur + 30, 2500))
+        if (ts.showOnKeyboard) lightKey(key, color, Math.min(dur + 30, 2500))
         else if (v.scope === 'all') pushHitEffect(key, color)
       }, delay))
     }
@@ -281,11 +268,15 @@ function refillVisuals() {
 }
 
 // ── Engine lifetime ─────────────────────────────────────────────────────────
-async function startEngine() {
+/** Starts the engine, or starts it again: with another sound set or output, or
+ *  to look for a JACK server once more. The song carries on where it was. */
+export async function startEngine() {
   const paths = await window.electronAPI.nativeSoundfontPaths(useStore.getState().selectedSoundfont)
-  const ok = await startNative({ soundfonts: paths, exclusive: useMidiSettings.getState().nativeExclusive })
+  const ok = await startNative({ soundfonts: paths, exclusive: useMidiSettings.getState().nativeExclusive,
+    jack: IS_LINUX && useStore.getState().nativeOutput === 'jack' })
   if (!ok) {
     console.error('[Orfeo Native] could not start — falling back to the Samples engine:', useNativeAudio.getState().error)
+    useNativeAudio.setState({ fellBack: useNativeAudio.getState().error ?? 'unavailable' })
     if (useStore.getState().audioEngine === 'native') useStore.getState().setAudioEngine('samples')
     return
   }
@@ -314,6 +305,8 @@ export function useNativeEngine() {
         if (s.audioEngine === 'native') { void startEngine(); return }
         if (p.audioEngine === 'native') { clearVisuals(); void stopNative(); return }
       }
+      // also while it's still starting: the last start wins
+      if (s.audioEngine === 'native' && s.nativeOutput !== p.nativeOutput) { void startEngine(); return }
       if (s.audioEngine !== 'native' || !isNativeRunning()) return
 
       if (s.midi !== p.midi) { sendSong(); sendSongClicks(); if (s.playbackState !== 'playing') nativeCall('seek', s.currentTime) }
@@ -367,7 +360,13 @@ export function useNativeEngine() {
       const s = useStore.getState()
       if (s.playbackState === 'playing') { nativeCall('seek', s.currentTime); nativeCall('play'); startVisuals(s.currentTime) }
     })
-    return () => { unsub(); offRestart(); clearVisuals() }
+    // it kept stopping: go back to Studio, as when it can't start
+    const offGiveUp = onNativeGiveUp((why) => {
+      console.error('[Orfeo Native] stopped again — falling back to the Samples engine:', why)
+      useNativeAudio.setState({ fellBack: why })
+      if (useStore.getState().audioEngine === 'native') useStore.getState().setAudioEngine('samples')
+    })
+    return () => { unsub(); offRestart(); offGiveUp(); clearVisuals() }
   }, [])
 }
 

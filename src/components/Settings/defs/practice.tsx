@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { openLessonArranger, useArrangerPretend, type ArrangerPretend } from '../../../practice/arrangerHands'
-import { BookOpen, PanelLeftClose, Hand, Activity, Expand, StepForward, MessageSquareText, Minus, Music, Piano, HandMetal, Numbers, Tag } from 'lucide-react'
+import { BookOpen, PanelLeftClose, Hand, Activity, Expand, StepForward, MessageSquareText, Minus, Music, Piano, HandMetal, Numbers, Tag, TabletSmartphone, QrCode } from 'lucide-react'
+import { openRemotePopup } from '../../../remote/RemotePopup'
+import { useRemoteLink, setFakeDelay, stallFor, sentCounts } from '../../../remote/computerLink'
 import { useStore } from '../../../store'
-import { Switch, InlineIcon, OptionBtn, FingerStepper } from '../controls'
+import { Switch, richText, InlineIcon, OptionBtn, FingerStepper } from '../controls'
 import { useDevPractice, pluggedSim, type PianistStyle } from '../../../practice/devPlay'
 import { useMidiSettings } from '../../../store/midiSettings'
 import type { SettingDef } from '../types'
@@ -182,16 +184,17 @@ function setFingers(on: boolean) {
 export function ScoreTestPanel() {
   const active = usePractice(s => s.active)
   const view = usePractice(s => s.view)
-  const { score, tight, simple, options } = useSongScore()
+  const { score, tight, simple, options, written } = useSongScore()
   const bars = score?.bars ?? []
   const notes = bars.reduce((a, b) => a + b.R.filter(e => e.keys && !e.tie).length + b.L.filter(e => e.keys && !e.tie).length, 0)
   return (
     <div style={devBox}>
       <div style={devHead}>The score · practice mode</div>
-      <div>The score shows in practice mode (strip: Score). Built from the two piano tracks: sixteenths and triplets, or eighths when the song looks played in by hand (fewer than 85 % of notes on the grid); swung songs written straight; held notes under moving ones as a second voice; the sustain pedal; chord names above the treble staff. Its choices live in Settings › Score.</div>
+      <div>Songs imported from MusicXML, Guitar Pro or Capella are written as the file has them, bar by bar, while the notes still match (Settings › Practice › Score › Imported scores). To test: open one, change a note in the Note Editor, and only that bar is written by Orfeo.</div>
+      <div>The score shows in practice mode (strip: Score). Built from the two piano tracks: down to thirty-seconds and fast triplets, or eighths when the song looks played in by hand (fewer than 85 % of notes on the grid); swung songs written straight; held notes over or under moving ones as a second voice; rolled chords as one chord; quick slides as grace notes; the sustain pedal; chord names above the treble staff. Its choices live in Settings › Score.</div>
       {!active || !score ? <div style={{ color: 'var(--text-amber)' }}>Go into practice mode on a ready song first.</div> : (
         <div style={{ fontFamily: 'var(--font-mono)' }}>
-          {bars.length} bars · {notes} chords and notes written · key {keySpecOf(score.keyFifths)} · on the grid {Math.round(tight * 100)} % · {simple ? 'simplified (eighths)' : 'as written'} · triplets {bars.reduce((a, b) => a + new Set([...b.R, ...b.L].filter(e => e.triplet !== undefined).map(e => e.triplet)).size, 0)} · second voices in {bars.filter(b => b.R2 || b.L2).length} bars · pedal marks {bars.reduce((a, b) => a + (b.pedal?.length ?? 0), 0)} · chord names {bars.reduce((a, b) => a + (b.chords?.length ?? 0), 0)} · {score.swing ? 'swung' : 'straight'} · choice: {options.writing}
+          {bars.length} bars · {notes} chords and notes written · key {keySpecOf(score.keyFifths)} · on the grid {Math.round(tight * 100)} % · {written === 'all' ? 'all from the imported file' : written === 'some' ? 'partly from the imported file' : 'written by Orfeo'} · {simple ? 'simplified (eighths)' : 'as written'} · triplets {bars.reduce((a, b) => a + new Set([...b.R, ...b.L].filter(e => e.triplet !== undefined).map(e => e.triplet)).size, 0)} · second voices in {bars.filter(b => b.R2 || b.L2).length} bars · pedal marks {bars.reduce((a, b) => a + (b.pedal?.length ?? 0), 0)} · chord names {bars.reduce((a, b) => a + (b.chords?.length ?? 0), 0)} · {score.swing ? 'swung' : 'straight'} · choice: {options.writing}
         </div>
       )}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -270,10 +273,82 @@ export function HandReadingPanel() {
   )
 }
 
+// ── Second screen: the code, and what's connected ──
+function TabletScreenExtra() {
+  const on = useStore(s => s.tabletScreen)
+  const devices = useRemoteLink(s => s.devices)
+  if (!on) return null
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 12, alignItems: 'center', marginTop: 12 }}>
+      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+        {devices.length ? devices.map(d => d.label).join(', ') : t`Nothing connected yet.`}
+      </span>
+      <button onClick={() => openRemotePopup()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 10px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border2)', background: 'transparent', color: 'var(--text-default)', fontSize: 'var(--text-xs)', cursor: 'pointer' }}>
+        <QrCode size={12} />{t`Show the code`}
+      </button>
+    </div>
+  )
+}
+
+// ── Dev Tools › Tablet screen: the tablet page here, and a pretend slow Wi-Fi (saves nothing) ──
+const FAKE_DELAYS = [0, 100, 300, 1000]
+export function TabletTestPanel() {
+  const on = useStore(s => s.tabletScreen)
+  const devices = useRemoteLink(s => s.devices)
+  const [delay, setDelay] = useState(0)
+  const [rates, setRates] = useState('')
+  useEffect(() => () => setFakeDelay(0), [])   // leaving the card: back to a normal Wi-Fi
+  useEffect(() => {
+    let last = { ...sentCounts }
+    const id = setInterval(() => {
+      const now = { ...sentCounts }
+      setRates(`state ${now.state - last.state}/s · clock ${now.clock - last.clock}/s · played notes ${now.hit - last.hit}/s · songs sent ${now.song}`)
+      last = now
+    }, 1000)
+    return () => clearInterval(id)
+  }, [])
+  if (!on) return <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>Turn on Settings › Practice › Second screen first.</div>
+  const open = (look: 'tablet' | 'phone') => { void window.electronAPI?.remoteTestWindow?.(look) }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
+      <div style={{ display: 'flex', gap: 'var(--space-1)' }}>
+        <OptionBtn active={false} onClick={() => open('tablet')}>Open as tablet</OptionBtn>
+        <OptionBtn active={false} onClick={() => open('phone')}>Open as phone</OptionBtn>
+      </div>
+      <div style={{ display: 'flex', gap: 'var(--space-1)', alignItems: 'center' }}>
+        <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>Wi-Fi delay</span>
+        {FAKE_DELAYS.map(ms => <OptionBtn key={ms} active={delay === ms} onClick={() => { setDelay(ms); setFakeDelay(ms) }}>{ms ? `${ms} ms` : 'None'}</OptionBtn>)}
+        <OptionBtn active={false} onClick={() => stallFor(1000)}>Drop out 1 s</OptionBtn>
+      </div>
+      <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{`${devices.length} connected${devices.length ? ': ' + devices.map(d => d.label).join(', ') : ''}`}</div>
+      <div style={{ fontSize: 11, color: 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>{rates || 'Counting…'}</div>
+    </div>
+  )
+}
+
+// The Practice button beside the play controls, at the bottom of the Practice mode
+// card. With practice mode off there's no button, so the switch is greyed out and
+// off; the choice is kept for when practice mode comes back on.
+function PracticeButtonOption() {
+  const mode = useStore(s => s.practiceModeEnabled), button = useStore(s => s.practiceButtonEnabled)
+  return (
+    <div style={{ marginTop: 'auto' }}>
+      <div aria-disabled={!mode} style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)', opacity: mode ? 1 : 0.4,
+        display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 10, rowGap: 4, alignItems: 'center', fontSize: 'var(--text-xs)', fontFamily: 'var(--font-ui)' }}>
+        <span style={{ color: 'var(--text-default)' }}>{t`Practice button`}</span>
+        <Switch value={mode && button} disabled={!mode} onChange={useStore.getState().setPracticeButtonEnabled} label={t`Practice button`} />
+        <div style={{ color: 'var(--text-faint)', fontStyle: 'italic', lineHeight: 1.5, whiteSpace: 'pre-line' }}>
+          {richText(t`Turn on to see a **Practice** button beside the play controls. It blinks gently when there's something to practise, and so does the piano icon beside the Tracks panel.\nTurn it off once you know your way around: the piano icon stays, without blinking.`)}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export const PRACTICE_DEFS: SettingDef[] = [
   {
     // dev mode and test builds only until 2.0
-    id: 'practiceMode', icon: Piano, kind: 'switch',
+    id: 'practiceMode', icon: Piano, kind: 'switch', Extra: PracticeButtonOption,
     Control: () => { const v = useStore(s => s.practiceModeEnabled); return <Switch value={v} onChange={on => {
       const st = useStore.getState()
       st.setPracticeModeEnabled(on)
@@ -333,6 +408,12 @@ export const PRACTICE_DEFS: SettingDef[] = [
   {
     id: 'practiceSummary', icon: MessageSquareText, kind: 'switch',
     Control: () => { const v = useStore(s => s.practiceSummaryEnabled); return <Switch value={v} onChange={useStore.getState().setPracticeSummaryEnabled} label={t`Session overview`} /> },
+  },
+  {
+    // Second screen (remote/): the home-network link, the code in the footer
+    id: 'tabletScreen', icon: TabletSmartphone, kind: 'switch',
+    Control: () => { const v = useStore(s => s.tabletScreen); return <Switch value={v} onChange={useStore.getState().setTabletScreen} label={t`Second screen`} /> },
+    Extra: TabletScreenExtra,
   },
   {
     id: 'stepThrough', icon: StepForward, kind: 'switch',

@@ -45,9 +45,10 @@ import { followTrackFlags, type TrackFlags } from '../../utils/editorRowFollow'
 import { useClampPositionOnZoom } from '../../hooks/useClampPositionOnZoom'
 import Tooltip from '../Tooltip'
 import { timingCheck } from '../../practice/timingCheck'
-import { armTapSession } from '../../utils/tapTempoSession'
+import { openFixTiming } from '../../utils/fixTimingSession'
 import { applySkipEmptyBarsChange } from '../../utils/reloadOpenSong'
 import PianoKeysIcon from '../PianoKeysIcon'
+import { shownCss } from '../../theme/noteShades'
 
 const MODAL_W = 980
 const MODAL_H = 620
@@ -633,7 +634,7 @@ function TrackRow({ track, onToggleIncluded, onToggleMerge, onChangeProgram, onU
         <Tooltip title={t`Open the color picker`} oneLine wrapperStyle={{ flexShrink: 0 }}>
         <div
           onClick={rowDisabled ? undefined : e => onPickColor(track.index, e.currentTarget.getBoundingClientRect())}
-          style={{ width: 4, height: 32, background: track.color, borderRadius: 2, flexShrink: 0, cursor: rowDisabled ? 'default' : 'pointer' }}
+          style={{ width: 4, height: 32, background: shownCss(track.color), borderRadius: 2, flexShrink: 0, cursor: rowDisabled ? 'default' : 'pointer' }}
         />
         </Tooltip>
         <div style={{ minWidth: 0 }}>
@@ -1096,13 +1097,10 @@ export default function MidiEditor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [lessonCheck, (midi as any)?._raw, beatSet, tempoDismissed, skipping, keepCountIn])
   const tapAlong = async () => {
-    // the editor closes so you can hear and tap (TempoWarning's Fix with Tap
-    // Tempo), the usual way: changes not saved yet are asked about first
+    // the editor closes so you can hear the bars Fix timing found, the usual
+    // way: changes not saved yet are asked about first
     await handleClose()
-    const s = useStore.getState()
-    if (s.midiEditorOpen) return
-    if (!s.tapTempoPadEnabled) s.setTapTempoPadEnabled(true)
-    armTapSession()
+    if (!useStore.getState().midiEditorOpen) openFixTiming()
   }
   // the rows before the check's changes (for Undo), and which suggestions went in
   const [checkApplied, setCheckApplied] = useState<{ rows: EditorTrack[]; done: boolean[] } | null>(null)
@@ -1850,7 +1848,7 @@ export default function MidiEditor() {
           {saveResult?.ok ? (
             <button
               onClick={() => setMidiEditorOpen(false)}
-              style={{ width: SHOW_IN_FOLDER_W, padding: '6px 0', borderRadius: 'var(--radius-md)', background: 'var(--text-amber)', border: 'none', color: 'var(--text-near-black)', fontSize: 'var(--text-sm)', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexShrink: 0 }}
+              style={{ width: SHOW_IN_FOLDER_W, padding: '6px 0', borderRadius: 'var(--radius-md)', background: 'var(--accent-fill)', border: 'none', color: 'var(--text-near-black)', fontSize: 'var(--text-sm)', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexShrink: 0 }}
             >
               <ThumbsUp size={13} /> {t`OK`}
             </button>
@@ -1867,7 +1865,7 @@ export default function MidiEditor() {
               <button
                 onClick={handleSave}
                 disabled={saving}
-                style={{ width: FOOTER_BTN_W, padding: '6px 0', borderRadius: 'var(--radius-md)', background: saving ? 'var(--bg-tile)' : 'var(--text-amber)', border: 'none', color: saving ? 'var(--text-inactive)' : 'var(--text-near-black)', fontSize: 'var(--text-sm)', fontWeight: 600, cursor: saving ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, whiteSpace: 'nowrap' }}
+                style={{ width: FOOTER_BTN_W, padding: '6px 0', borderRadius: 'var(--radius-md)', background: saving ? 'var(--bg-tile)' : 'var(--accent-fill)', border: 'none', color: saving ? 'var(--text-inactive)' : 'var(--text-near-black)', fontSize: 'var(--text-sm)', fontWeight: 600, cursor: saving ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, whiteSpace: 'nowrap' }}
               >
                 <Save size={13} /> {saving ? t`Saving…` : t`Save & Reload`}
               </button>

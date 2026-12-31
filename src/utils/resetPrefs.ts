@@ -20,7 +20,7 @@ export const LIBRARY_PARTS: LibraryPart[] = ['folder', 'marks', 'playlist', 'tem
 
 /** The saved keys of each part (practice history is a folder, not keys) */
 export const PART_KEYS: Record<LibraryPart, string[]> = {
-  folder: ['libraryFolder', 'hiddenLibraryFiles', 'libraryTrustIndex', 'lyricsIndex'],
+  folder: ['libraryFolder', 'hiddenLibraryFiles', 'libraryTrustIndex', 'lyricsIndex', 'importsKept'],
   marks: ['libraryTags', 'songTags', 'pinnedTags', 'libraryFavourites'],
   playlist: ['queuePaths', 'queueIndex'],
   tempos: ['tempoCorrections', 'tempoTrustCache', 'tempoWarningDismissed'],
@@ -49,6 +49,8 @@ export const FRESH_TOURS = { firstLaunch: false, firstSong: false, practice: fal
 export function resetSettings(prefs: Prefs, opts: { keyboards: boolean }): Prefs {
   const out: Prefs = {}
   for (const k of SONG_KEYS) if (k in prefs) out[k] = prefs[k]
+  // keep the what's-new mark so Reset settings never brings the card back
+  if ('whatsNewSeen' in prefs) out.whatsNewSeen = prefs.whatsNewSeen
   const midi = prefs.midiSettings
   if (!opts.keyboards && midi && typeof midi === 'object' && !Array.isArray(midi)) {
     const kept: Prefs = {}

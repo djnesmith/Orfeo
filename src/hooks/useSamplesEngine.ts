@@ -12,11 +12,13 @@ import { useStore } from '../store'
 import { pushHitEffect, amberHex } from '../utils/hitEffectQueue'
 import { isHomogeneousHandTrack } from '../utils/handColors'
 import { liveHandColor } from '../audio/liveHandColor'
+import { clearKeyLights, lightKey, planLift } from '../audio/songKeyLights'
 import { NES } from '../utils/noteEditorState'
 import { programTimeline, programAt } from '../audio/programTimeline'
 import { volumeAt, expressionAt, valueAt, volumeRatio } from '../audio/songVolume'
 import { useMidiSettings, latencyOffsetSec, midiPrefsReady } from '../store/midiSettings'
 import { isShown } from '../utils/trackShown'
+import { songLevel, strike } from '../audio/songLevel'
 import { t } from '../utils/i18n'
 
 // ── Live edit-buffer awareness — mirrors useAudioEngine.ts's activeMidiData().
@@ -276,7 +278,6 @@ export function liveReset(): void {
 }
 
 // ── Per-note key-light timers ─────────────────────────────────────────────────
-const _keyTimers = new Map<number, ReturnType<typeof setTimeout>>()
 
 // ── setTimeout handles for the note schedule ──────────────────────────────────
 const _schedule: ReturnType<typeof setTimeout>[] = []
@@ -339,32 +340,6 @@ const _homogeneousCache = new Map<number, boolean>()
 // refill precision isn't tied to that hook's once-per-frame update cadence. ──
 function nowFileSec(): number {
   return _epochStartFileSec + ((performance.now() - _epochStartPerf) / 1000) * _epochRatio
-}
-
-// ── Light a single piano key for durMs then extinguish ───────────────────────
-function lightKey(midiNum: number, color: string, durMs: number) {
-  const existing = _keyTimers.get(midiNum)
-  if (existing) clearTimeout(existing)
-  const { activeKeys, activeKeyColors } = useStore.getState()
-  const nk = new Set(activeKeys); nk.add(midiNum)
-  const nc = new Map(activeKeyColors); nc.set(midiNum, color)
-  useStore.setState({ activeKeys: nk, activeKeyColors: nc })
-  pushHitEffect(midiNum, color)
-  const timer = setTimeout(() => {
-    _keyTimers.delete(midiNum)
-    const { activeKeys: k, activeKeyColors: c } = useStore.getState()
-    const nk2 = new Set(k); nk2.delete(midiNum)
-    const nc2 = new Map(c); nc2.delete(midiNum)
-    useStore.setState({ activeKeys: nk2, activeKeyColors: nc2 })
-  }, Math.max(50, durMs))
-  _keyTimers.set(midiNum, timer)
-}
-
-// ── Clear all active key lights ───────────────────────────────────────────────
-function clearAllKeys() {
-  _keyTimers.forEach(t => clearTimeout(t))
-  _keyTimers.clear()
-  useStore.setState({ activeKeys: new Set(), activeKeyColors: new Map() })
 }
 
 // ── CC64 = 0 on every channel — a clean pedal baseline. stopAll() kills the
@@ -629,7 +604,7 @@ function wakeContext() {
 function buildSamplesPlayer(startSec: number) {
   if (!_synthReady || !_synth) return
   wakeContext()
-  clearSchedule(); clearAllKeys()
+  clearSchedule(); clearKeyLights()
   applyChannelVolumes()
 
   const { tracks, bpm, originalBpm, detectedKey, hitEffectScope } = useStore.getState()
@@ -728,6 +703,7 @@ function refillSchedule() {
     _schedule.push(setTimeout(() => { try { _synth?.programChange(sw.ch, sw.program) } catch {} }, delay))
   }
 
+  const level = songLevel(_epochMidiData)
   for (const track of _epochMidiData.tracks) {
     const ts = _epochTracks.find(t => t.index === track.index)
     // a track you hear; whether it lights the keyboard is what the roll shows
@@ -750,7 +726,7 @@ function refillSchedule() {
       if (audible) _schedule.push(setTimeout(() => {
         if (!_synth) return
         try {
-          _synth.noteOn(ch, midiNum, Math.round(note.velocity * 127))
+          _synth.noteOn(ch, midiNum, strike(note.velocity, level))
           const offT = setTimeout(() => { try { _synth?.noteOff(ch, midiNum) } catch {} }, durMs)
           _schedule.push(offT)
         } catch (e) {
@@ -768,6 +744,8 @@ function refillSchedule() {
       // keyboard" only actually lights the keyboard while the track is also
       // visible on the piano roll; "all tracks" hit-effect scope likewise
       // still requires visibility. ─────────────────────────────────────────
+      const lift = ts.showOnKeyboard && isShown(ts, _epochHasSolo) ? planLift(midiNum, delay + getOutputLatencySec() * 1000) : null
+      if (lift) _schedule.push(lift)
       const vt = setTimeout(() => {
         const color = liveHandColor(note, defaultColor, homogeneousTrack)
         if (ts.showOnKeyboard && isShown(ts, _epochHasSolo)) lightKey(midiNum, color, Math.min(durMs + 30, 2500))
@@ -1066,7 +1044,7 @@ export function useSamplesEngine() {
       if (state.audioEngine !== 'samples') {
         // Engine leaving 'samples' — stop all scheduled notes immediately
         if (prevEngine === 'samples') {
-          clearSchedule(); clearAllKeys()
+          clearSchedule(); clearKeyLights()
         }
         return
       }
@@ -1088,14 +1066,14 @@ export function useSamplesEngine() {
       } else if (ps === 'playing' && pp !== 'playing') {
         buildSamplesPlayer(state.currentTime)
       } else if (ps === 'paused' && pp === 'playing') {
-        clearSchedule(); clearAllKeys()
+        clearSchedule(); clearKeyLights()
       } else if (ps === 'stopped' && pp !== 'stopped') {
-        clearSchedule(); clearAllKeys()
+        clearSchedule(); clearKeyLights()
       } else if (ps === 'playing' && (bpmChanged || transposeChanged || tracksChanged)) {
         buildSamplesPlayer(state.currentTime)
       }
     })
-    return () => { unsub(); clearSchedule(); clearAllKeys() }
+    return () => { unsub(); clearSchedule(); clearKeyLights() }
   }, [])
 
   // ── Live soundfont switching (Settings panel dropdown) ────────────────────

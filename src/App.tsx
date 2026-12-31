@@ -1,3 +1,5 @@
+import { applyTheme, applyColourSight, rememberTheme } from './theme/applyTheme'
+import { resolveTheme } from './theme/themes'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import TopBar from './components/Transport/TopBar'
 import PracticeTopBar from './components/Practice/PracticeTopBar'
@@ -16,6 +18,9 @@ import './practice/session'     // every take kept, and how it went in words
 import './practice/keyFingers'  // your fingering on the keyboard
 import './practice/practiceLights'  // a lighted keyboard: the notes you play next
 import './practice/devPlay'     // Dev Tools: playing without a keyboard
+import './remote/computerLink'  // Second screen: practice mode on a tablet, a phone as a remote
+import RemoteActions from './remote/RemoteActions'
+import RemotePopup from './remote/RemotePopup'
 import { usePractice } from './practice/practiceMode'
 import PianoRoll from './components/PianoRoll/PianoRoll'
 import Keyboard from './components/Keyboard/Keyboard'
@@ -35,6 +40,7 @@ import ScaleExplorer from './components/ScaleExplorer'
 import LockedChordModal from './components/LockedChordModal'
 import QueueEndCard from './components/QueueEndCard'
 import Tour from './components/Onboarding/Tour'
+import WhatsNew from './components/Onboarding/WhatsNew'
 import { registerQueueOpener, queueStep } from './utils/queueControl'
 import MidiEditor from './components/MidiEditor/MidiEditor'
 import MixerConsole from './components/Mixer/MixerConsole'
@@ -75,6 +81,7 @@ import { isExporting } from './audio/exportAudio'
 import { SupportNote } from './components/SupportNote'
 import { KeyboardRangePrompt } from './components/KeyboardRangePrompt'
 import './hooks/keyLightsOutput'  // the song's notes on lighted keyboards
+import { onSystemTheme, systemTheme } from './theme/systemTheme'
 import { isTextEntry } from './utils/keyTarget'
 import { t } from './utils/i18n'
 import { confirmSongAway, willWarnAboutChanges } from './utils/unsavedPrompt'
@@ -91,8 +98,19 @@ export default function App() {
   // 25 / 37 / 49 keys always float; 61 / 73 / 88 keep the docked or floating choice
   const keyboardMode = useStore((s) => keyboardFloats(s) ? 'floating' : 'docked')
   const appTheme = useStore((s) => s.appTheme)
+  const devTheme = useStore((s) => s.devTheme)
+  // The theme on the whole app: Dev Tools' unsaved preview first, else the saved one
+  const themeEdits = useStore((s) => s.themeEdits)
+  useEffect(() => { applyTheme(devTheme ?? resolveTheme(appTheme, themeEdits)) }, [appTheme, themeEdits, devTheme])
+  const followsSystem = useStore((s) => s.themeFollowsSystem)
+  useEffect(() => { rememberTheme(appTheme, themeEdits, followsSystem) }, [appTheme, themeEdits, followsSystem])
+  // Theme › System: the computer going dark or light takes Orfeo with it
+  useEffect(() => (followsSystem ? onSystemTheme(() => useStore.getState().setAppTheme(systemTheme())) : undefined), [followsSystem])
+  const colourSight = useStore((s) => s.colourSight)
+  useEffect(() => { applyColourSight(colourSight) }, [colourSight])
   const presentationMode = useStore((s) => s.presentationMode)
   const practicing = usePractice((s) => s.active)
+  const tabletScreen = useStore((s) => s.tabletScreen)
   const scoreView = usePractice((s) => s.active && s.view === 'score')
   // Split: the score above, the piano roll below it (by the keyboard), half and half
   const splitView = usePractice((s) => s.active && s.view === 'split')
@@ -557,14 +575,14 @@ export default function App() {
   }, [])
 
   return (
-    <div className={appTheme === 'warm' ? 'theme-warm' : ''} style={{ width: '100vw', height: '100vh', background: appTheme === 'warm' ? 'var(--bg-warm)' : 'var(--bg-modal-header)', overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-ui)' }}>
+    <div style={{ width: '100vw', height: '100vh', background: 'var(--bg-modal-header)', overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-ui)' }}>
 
       {/* ── Presentation Mode: TopBar slides in from top on hover ─────────────
           In normal mode TopBar is in-flow; in PM it becomes a fixed overlay. ── */}
       <FirstLessonNotice />
       {practicing ? (
         // ── Practice mode: its own narrow top bar, nothing else around the roll ──
-        <><PracticeTopBar /><PracticePickSong /><ListenPanel /><SessionPanel /><PracticeTrialCard /></>
+        <><PracticeTopBar /><PracticePickSong /><ListenPanel /><SessionPanel /><PracticeTrialCard />{tabletScreen && <RemoteActions />}</>
       ) : presentationMode ? (
         <>
           {/* Hover zone — 8px strip at top edge that reveals the header ────── */}
@@ -650,8 +668,10 @@ export default function App() {
       <ChordExplorer />
       <ScaleExplorer />
       <LockedChordModal />
+      <RemotePopup />
       <QueueEndCard replay={replaySong} />
       <Tour />
+      <WhatsNew />
 
       {/* ── Drop error toast — briefly shown for invalid file types. Click-to-
           dismiss alongside the 2.5s auto-clear timeout — if the user's eyes

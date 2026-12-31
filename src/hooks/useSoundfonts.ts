@@ -4,7 +4,7 @@ import { useStore } from '../store'
 import type { SoundfontId, SoundfontInfo } from '../types'
 import { initSamplesEngine, loadSelectedSoundfont } from './useSamplesEngine'
 import { measuredOutputLatencySec } from '../audio/engine'
-import { stopNative, useNativeAudio } from '../audio/nativeClient'
+import { stopNative } from '../audio/nativeClient'
 import { t } from '../utils/i18n'
 
 // ── Sound sets + Samples loading — one shared copy for the drawer's Quick
@@ -116,21 +116,22 @@ export function useSoundfontService() {
   }, [audioEngine])
 }
 
-// Measured output delay (s) — same short poll as before (gives up after 5 tries).
+// The delay to show: Native over CPAL (macOS, Linux) measures it per block, a
+// fraction of a ms apart each time — less than 1 ms keeps the figure still. The
+// browser's own estimate (Studio, GM) wanders a little more: 3 ms there.
+export const steadyLatencySec = (shown: number, measured: number, still = 0.001): number =>
+  shown > 0 && measured > 0 && Math.abs(measured - shown) < still ? shown : measured
+
+// Measured output delay (s), read again and again while it's on screen: the
+// output can change at any time (headphones, a new sound card, exclusive ↔ shared).
 export function useOutputLatency(): number {
   const audioEngine = useStore((s) => s.audioEngine)
   const samplesStatus = useSoundfontState((s) => s.samplesStatus)
-  // Native: re-read whenever its output changes (exclusive ↔ shared, a new sound card)
-  const nativeOutput = useNativeAudio((s) => s.status ? `${s.status.mode}:${s.status.bufferFrames}:${s.status.rate}:${s.status.reportedLatencyMs}` : '')
   const [sec, setSec] = useState(0)
   useEffect(() => {
-    let attempts = 0
-    const read = () => measuredOutputLatencySec()
-    const id = setInterval(() => {
-      const v = read(); setSec(v); attempts++
-      if (v > 0 || attempts >= 5) clearInterval(id)
-    }, 400)
+    const still = audioEngine === 'native' ? 0.001 : 0.003
+    const id = setInterval(() => setSec((shown) => steadyLatencySec(shown, measuredOutputLatencySec(), still)), 400)
     return () => clearInterval(id)
-  }, [audioEngine, samplesStatus, nativeOutput])
+  }, [audioEngine, samplesStatus])
   return sec
 }

@@ -71,9 +71,9 @@ Or squash the whole branch into one commit of your own.
 
 | Tool | Version | Notes |
 |---|---|---|
-| [Node.js](https://nodejs.org) | 20 LTS or newer | Electron 42 needs Node 20+ |
+| [Node.js](https://nodejs.org) | 22.12 or newer | Electron 45 needs it |
 | [Git](https://git-scm.com) | any recent | — |
-| [Rust](https://rustup.rs) + MSVC build tools | stable | Windows only, for the Native (beta) sound engine — see below |
+| [Rust](https://rustup.rs) (+ MSVC build tools on Windows) | stable | For the Native (beta) sound engine on Windows, Linux and macOS — see below |
 
 The app runs without Rust: General MIDI and Samples need no native code, and
 choosing *Native (beta)* without it built just falls back to Samples. To build
@@ -81,6 +81,20 @@ the Native engine (`native/`): install Rust with `rustup` (MSVC toolchain) and
 Visual Studio Build Tools with *Desktop development with C++*, then run
 `npm run native:build` once — it compiles the add-on and downloads the pinned
 FluidSynth build into `native/build/`. `dist` runs it for you.
+
+On Linux the same command builds FluidSynth from source. It needs Rust, CMake, a
+C/C++ compiler and the ALSA, D-Bus and JACK headers (`libasound2-dev`,
+`libdbus-1-dev`, `libjack-jackd2-dev`). JACK itself stays optional: the engine
+loads it only when *JACK* is chosen under Settings › Audio. `dist:linux` runs it for
+you. The Linux release build makes the engine on Ubuntu 22.04 (`linux.yml`), so it
+loads on that and newer systems; the same file built on a newer system only loads on
+systems as new as that one.
+
+On macOS the same command builds the add-on and FluidSynth for Apple Silicon and
+Intel in one file each (Rust, CMake and the Xcode command-line tools; it adds the two
+Rust targets itself). `dist:mac` runs it for you. `scripts/check-native-mac.sh`
+checks the engine inside a finished `Orfeo.app` and plays a chord through it, as
+`macos.yml` and the release do.
 
 ---
 
@@ -212,26 +226,29 @@ Full rationale for each boundary is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Releases and auto-update
 
-Orfeo officially builds **Windows**, **macOS** and **Linux** (experimental)
-binaries, all from the same release pipeline. Only the installed Windows build auto-updates
-(`electron-updater`, in `electron/main.ts`).
+Orfeo officially builds **Windows**, **macOS** and **Linux**
+binaries, all from the same release pipeline. The installed Windows build and the
+Linux AppImage, `.deb` and `.rpm` auto-update (`electron-updater`, in `electron/main.ts`).
 
 <details>
-<summary><b>Why no auto-update on macOS / Linux</b></summary>
+<summary><b>Linux auto-update, and why none on macOS</b></summary>
+
+On Linux the release carries `latest-linux.yml`, listing the AppImage, `.deb` and
+`.rpm`. `linux.yml` writes it again after the AppImage gets its update information
+(`scripts/latest-linux.mjs`), since that changes the AppImage's checksum. The AppImage
+replaces itself (downloaded whole: the rebuilt AppImage has no block map); a `.deb` or
+`.rpm` is installed through the system's password prompt (`pkexec`), then Orfeo
+restarts. Which one runs is told by `APPIMAGE` or `resources/package-type`.
 
 On macOS, `electron-updater` can only replace an app signed with an Apple
 Developer ID, which the ad-hoc signed Mac builds aren't, so they stay on manual
 updates and the release carries no `latest-mac.yml`.
 
-On Linux, `electron-updater` could only update the AppImage (not the `.deb` or
-`.rpm`), and the Linux builds are still experimental, so the release carries no
-`latest-linux.yml` for now.
-
-So: **no auto-update on macOS/Linux, for now** — same as the Windows
+So: **no auto-update on macOS, for now** — same as the Windows
 **portable** build (no installer for `electron-updater` to act on). Users on
 any of these get new versions from [orfeo.cc/download](https://orfeo.cc/download),
 which follows every GitHub release. `electron/main.ts` decides this once as `updateMode` (`'auto'`
-for the installed Windows build, `'store'` for the Microsoft Store build,
+for the installed Windows build and the Linux packages, `'store'` for the Microsoft Store build,
 `'manual'` for everything else) and the renderer reads it on mount via
 `update:info`; in `'manual'` mode the Settings "Check for updates" button just
 opens orfeo.cc/download in the browser (also the fallback when an automatic

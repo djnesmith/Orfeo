@@ -60,12 +60,13 @@ telemetry; MIDI files are processed entirely on your device.
   tempo, leading straight into the first note
 - **Skip empty bars** — songs open where the music starts, with silent lead-in
   bars left out (a drum count-in can stay); the file itself is never changed
-- **Tap Tempo** — fix songs whose bar lines and metronome don't match the music:
-  tap along on Space or a MIDI key, and Orfeo lines your beat up with the song's
-  own drums and bass, remembers it for that song, and never touches the file
-- **Rebuild tempo** — for a song that's wrong from the start, tap it again from
-  the beginning in File Info, or copy the bars and tempo from a better version of
-  the song in your Library
+- **Fix timing** — for songs whose bar lines and metronome don't match the music:
+  Orfeo finds the beats and bars from the notes, you listen, move the bar lines
+  or try another count, and tap only the parts it isn't sure of. It's remembered
+  for that song, and the file is never touched
+- **Tap Tempo and Copy bars** — tap a tempo yourself on Space or a MIDI key, from
+  any point in a song, or copy the bars and tempo from a better version of the
+  song in your Library
 - **Bars of any length** — type the beats in a bar or a repeating pattern like
   *3 3 3 4*, change the bars from any point in a song, and get a hint when the
   music repeats over a length your bars can't fit
@@ -108,6 +109,7 @@ telemetry; MIDI files are processed entirely on your device.
 - **Play along**: one hand or both (Orfeo plays the other), at any tempo. **Wait** makes the song wait for your notes, and **Speed up** raises the tempo each time you play the loop cleanly.
 - **Spotlight**: play it through as on stage, at three levels (*Apprentice*, *Maestro*, *Virtuoso*), from any tempo with a metronome to the song's own tempo with nothing to help.
 - **Session**: a few encouraging words and the bars worth another go after each run, a note-by-note **Review** on the piano roll, and **Progress** over days and weeks. Your numbers can be saved as a table (CSV).
+- **Second screen**: on your home network (the computer can be on a cable), scan a code and a tablet shows practice mode on your keyboard's music rest, or a phone becomes a remote with big buttons. Nothing to install.
 - **Score and Split views** with chord names, pedal marks and finger numbers; your own fingering, set in the Note Editor, or **suggested fingering** from the rules piano teachers use.
 - **Lesson arranger**: turns any song into a lesson. It splits a piano into two hands and asks only about the places it isn't sure of. When there's no piano, it writes a part from the band: a **Simple piano arrangement** or one with the **melody on top**.
 - **A trained hand reader** learned from about 14,000 piano scores which hand plays each note: about 97 % right, with a third of the mistakes Orfeo made before. It runs on your own computer. The scores come from the public-domain [PDMX](https://github.com/pnlong/PDMX) collection (Phillip Long, Zachary Novack, Taylor Berg-Kirkpatrick, Julian McAuley).
@@ -154,20 +156,22 @@ telemetry; MIDI files are processed entirely on your device.
 - **Master volume** — a physical-feeling toolbar knob, persists across sessions
 - **Three sound engines** — **GM** (General MIDI: instant, no download),
   **Studio** (SpessaSynth + downloadable SF2/SF3 soundfonts, GeneralUser GS by
-  default) for far richer sound, and **Native** *(beta, Windows only for now)*,
+  default) for far richer sound, and **Native** *(beta on Windows and Linux,
+  experimental on macOS)*,
   which plays the same
   soundfonts straight to your sound card so a MIDI keyboard is heard in under
-  10 ms. Native mixes songs like Studio and has two modes: **Shared** (other apps
+  10 ms. Native mixes songs like Studio. On Windows it has two modes: **Shared** (other apps
   keep playing) and **Exclusive** (the shortest latency from keyboard to speaker,
-  3-10 ms in average, depending on your sound card). A connected keyboard switches
-  it to Exclusive by itself
+  3-10 ms in average, depending on your sound card); on macOS and Linux a **Low
+  latency mode**, and on Linux a choice of the system output or **JACK**. A connected keyboard switches
+  it to its lowest latency by itself
 - **Your own mix, played as written** — both engines follow a song's own volume
   swells and fades, tracks sharing a MIDI channel share its mix, and parts that
   change instrument mid-song switch at the right moment
 
 ### Settings
 
-- **Setup** — the everyday switches (sound engine, Focus mode, Tap Tempo, note
+- **Setup** — the everyday switches (sound engine, Focus mode, Fix timing, note
   names, key range, zoom…) in the left panel, each with a one-line explanation
 - **Settings window** (`Ctrl` `,`) — every setting in eleven groups with full
   descriptions, a search box, and a link to the matching page of the online
@@ -195,9 +199,9 @@ page:
 <tr><td>Windows</td><td><code>Orfeo-&lt;version&gt;-portable.exe</code></td><td>Portable — no installation, runs from anywhere, manual updates</td></tr>
 <tr><td>macOS</td><td><code>Orfeo-&lt;version&gt;-mac-arm64.dmg</code></td><td>Apple Silicon (M1 and newer)</td></tr>
 <tr><td>macOS</td><td><code>Orfeo-&lt;version&gt;-mac-x64.dmg</code></td><td>Intel Macs</td></tr>
-<tr><td>Linux (experimental)</td><td><code>Orfeo-&lt;version&gt;-linux-amd64.deb</code></td><td>Ubuntu, Debian, Mint, Pop!_OS…</td></tr>
-<tr><td>Linux (experimental)</td><td><code>Orfeo-&lt;version&gt;-linux-x86_64.rpm</code></td><td>Fedora, openSUSE…</td></tr>
-<tr><td>Linux (experimental)</td><td><code>Orfeo-&lt;version&gt;-linux-x86_64.AppImage</code></td><td>Any other distribution, no installation</td></tr>
+<tr><td>Linux</td><td><code>Orfeo-&lt;version&gt;-linux-amd64.deb</code></td><td>Ubuntu, Debian, Mint, Pop!_OS…</td></tr>
+<tr><td>Linux</td><td><code>Orfeo-&lt;version&gt;-linux-x86_64.rpm</code></td><td>Fedora, openSUSE…</td></tr>
+<tr><td>Linux</td><td><code>Orfeo-&lt;version&gt;-linux-x86_64.AppImage</code></td><td>Any other distribution, no installation</td></tr>
 </tbody>
 </table>
 
@@ -283,9 +287,9 @@ Orfeo only goes online when you ask it to, or to check for updates:
   button in Settings → Audio, and kept in `%APPDATA%\Orfeo\soundfonts\`
   (your own imported `.sf2` / `.sf3` files go there too).
 - **Updates:** the Windows installer, portable, Mac and Linux versions check
-  GitHub for a new release when they start. The installer version then updates
-  itself; the others show a dot on the update button that opens the download
-  page. *Check for updates* in the Microsoft Store version opens Orfeo's Store
+  GitHub for a new release when they start. The installer and Linux versions then
+  update themselves; the portable and Mac versions show a dot on the update
+  button that opens the download page. *Check for updates* in the Microsoft Store version opens Orfeo's Store
   page. Offline, this simply doesn't happen.
 - **Links** (user manual, GitHub) open in your web browser.
 
@@ -297,10 +301,7 @@ Orfeo only goes online when you ask it to, or to check for updates:
 Windows 10/11, with an installer and a portable build; macOS on Apple
 Silicon and Intel Macs ([INSTALLATION.md → macOS](docs/INSTALLATION.md#macos));
 and Linux on x64 as AppImage, `.deb` and `.rpm`
-([INSTALLATION.md → Linux](docs/INSTALLATION.md#linux)). The Linux builds are
-**experimental** for now: they're built and start-checked automatically with
-every release, but still waiting for testing on real Linux machines with a MIDI
-keyboard.
+([INSTALLATION.md → Linux](docs/INSTALLATION.md#linux)).
 
 </details>
 

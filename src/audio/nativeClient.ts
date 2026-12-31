@@ -13,6 +13,7 @@ export interface NativeStatus {
   position: number
   playing: boolean
   mode: 'exclusive' | 'shared' | 'none'
+  onJack: boolean              // Linux: playing into a JACK server (which sets the buffer; mode changes nothing)
   rate: number
   periodFrames: number
   bufferFrames: number
@@ -38,13 +39,15 @@ export interface NativeStatus {
 
 type Phase = 'off' | 'connecting' | 'starting' | 'running' | 'failed'
 
-export const useNativeAudio = create<{ phase: Phase; status: NativeStatus | null; error: string | null }>(() => ({
-  phase: 'off', status: null, error: null,
+// fellBack: why Native couldn't start the last time it was chosen, so Orfeo went
+// back to Studio (Settings › Audio says so); cleared when it starts
+export const useNativeAudio = create<{ phase: Phase; status: NativeStatus | null; error: string | null; fellBack: string | null }>(() => ({
+  phase: 'off', status: null, error: null, fellBack: null,
 }))
 
 let port: MessagePort | null = null
 let portWaiter: ((p: MessagePort) => void) | null = null
-let startOpts: { soundfonts: string[]; exclusive: boolean } | null = null
+let startOpts: { soundfonts: string[]; exclusive: boolean; jack: boolean } | null = null
 let startedWaiters: Array<(ok: boolean) => void> = []
 let stoppedWaiters: Array<() => void> = []
 const restartListeners = new Set<() => void>()
@@ -65,7 +68,7 @@ function onHostMessage(e: MessageEvent) {
   else if (m.t === 'render-error') _renders.fail(m.id, m.message)
   else if (m.t === 'stopped') { stoppedWaiters.forEach(w => w()); stoppedWaiters = [] }
   else if (m.t === 'started') {
-    useNativeAudio.setState({ phase: 'running', status: m.status, error: null })
+    useNativeAudio.setState({ phase: 'running', status: m.status, error: null, fellBack: null })
     startedWaiters.forEach(w => w(true)); startedWaiters = []
   } else if (m.t === 'error') {
     console.error('[Orfeo Native]', m.during, m.message)
@@ -85,7 +88,7 @@ async function connect(): Promise<boolean> {
 }
 
 /** Starts (or restarts) the engine. Resolves false if it couldn't start. */
-export async function startNative(opts: { soundfonts: string[]; exclusive: boolean }): Promise<boolean> {
+export async function startNative(opts: { soundfonts: string[]; exclusive: boolean; jack: boolean }): Promise<boolean> {
   startOpts = opts
   useNativeAudio.setState({ phase: 'connecting', error: null })
   if (!port && !(await connect())) return false
@@ -145,11 +148,31 @@ export const isNativeRunning = () => useNativeAudio.getState().phase === 'runnin
 
 /** Called after the audio process had to be restarted — re-send the song etc. */
 export function onNativeRestart(fn: () => void) { restartListeners.add(fn); return () => restartListeners.delete(fn) }
+/** Called when the audio process keeps stopping, with why: Native gives up (the
+ *  caller goes back to Studio) rather than restart it over and over */
+const giveUpListeners = new Set<(why: string) => void>()
+export function onNativeGiveUp(fn: (why: string) => void) { giveUpListeners.add(fn); return () => giveUpListeners.delete(fn) }
+let lastExit = 0
 
 window.electronAPI?.onNativeAudioHostExit?.(async (code) => {
   console.warn('[Orfeo Native] audio process exited', code)
   port = null
   _renders.failAll(t`the audio process stopped`)
-  if (!startOpts || useNativeAudio.getState().phase === 'off') return
-  if (await startNative(startOpts)) restartListeners.forEach(fn => fn())
+  const phase = useNativeAudio.getState().phase
+  if (!startOpts || phase === 'off') return
+  const why = t`the sound engine stopped by itself.`
+  // Stopped while starting (it can't load on this system, say): that start failed,
+  // and whoever started it goes back to Studio. Starting it again would only repeat it.
+  if (phase !== 'running') {
+    useNativeAudio.setState({ phase: 'failed', error: why })
+    startedWaiters.forEach(w => w(false)); startedWaiters = []
+    return
+  }
+  // Stopped while playing: start it once more, unless it already did that a minute ago
+  const now = Date.now(), again = now - lastExit < 60_000
+  lastExit = now
+  if (!again && await startNative(startOpts)) { restartListeners.forEach(fn => fn()); return }
+  const error = useNativeAudio.getState().error ?? why
+  useNativeAudio.setState({ phase: 'failed', error })
+  giveUpListeners.forEach(fn => fn(error))
 })

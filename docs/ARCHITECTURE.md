@@ -22,7 +22,7 @@ feature list see the [README](../README.md).
 - [Music theory — tonal.js](#music-theory--tonaljs)
 - [Chord and Scales Explorers — shared logic](#chord-and-scales-explorers--shared-logic)
 - [Metadata embedded in the MIDI file](#metadata-embedded-in-the-midi-file)
-- [Tap Tempo — beat-grid corrections](#tap-tempo--beat-grid-corrections)
+- [Fix timing and Tap Tempo — beat-grid corrections](#fix-timing-and-tap-tempo--beat-grid-corrections)
 - [Hand-assignment engine](#hand-assignment-engine)
 - [Trained hand model](#trained-hand-model)
 - [Hand colours, track colours and Focus](#hand-colours-track-colours-and-focus)
@@ -56,7 +56,7 @@ feature list see the [README](../README.md).
 | Music theory | `tonal` | Chord detection, scales, intervals, inversions |
 | Chord-chart export | `pdfkit` | Client-side PDF generation, no native deps |
 | Fuzzy search | `fuse.js` | Library search and Chord Explorer filtering |
-| Auto-update | `electron-updater` | Windows only, by design (see below) |
+| Auto-update | `electron-updater` | Windows installer and Linux; not macOS (see below) |
 | Styling | Tailwind CSS + CSS custom properties | Utility classes for layout; tokens for theming |
 | Icons | `lucide-react` | Consistent single-weight icon set |
 
@@ -209,7 +209,7 @@ means General MIDI".
 |---|---|---|---|---|
 | **GM Synth** | `useAudioEngine.ts` — lazy-loads `jzz`, `jzz-midi-smf`, `jzz-synth-tiny` | General-MIDI wavetable | Instant, nothing to download | Quick playback, low resource use |
 | **Samples** | `useSamplesEngine.ts` — `spessasynth_lib` `WorkletSynthesizer` running `spessasynth_processor.min.js` as an AudioWorklet | SF2 / SF3 soundfonts | One-time download (~31 MB for GeneralUser GS) | Musical, expressive listening |
-| **Native (beta)**, Windows | `src/audio/useNativeEngine.ts` → `electron/audioHost.ts` (utility process) → `native/orfeo-audio` (Rust: FluidSynth + WASAPI) | Same SF2 / SF3 sets | Built with the app (`npm run native:build`) | Playing a MIDI keyboard: ~10 ms key → speaker |
+| **Native (beta)**, Windows, Linux and macOS | `src/audio/useNativeEngine.ts` → `electron/audioHost.ts` (utility process) → `native/orfeo-audio` (Rust: FluidSynth + WASAPI on Windows, CPAL on Linux and macOS) | Same SF2 / SF3 sets | Built with the app (`npm run native:build`) | Playing a MIDI keyboard: ~10 ms key → speaker |
 
 **GM Synth** plays through JZZ's built-in `Tiny` synth. It opens a hardware
 MIDI-out port only when the user picks one in *Settings → MIDI Keyboard →
@@ -242,15 +242,19 @@ channel set to the wrong instrument for the rest of the session.
   add-on (`native/orfeo-audio-node`, napi-rs), loaded only inside an Electron
   **utility process** (`electron/audioHost.ts`). A crash there restarts the
   sound (`nativeClient.ts` re-starts it and re-sends the song); Orfeo itself
-  keeps running. Main only introduces the renderer and the host through a
+  keeps running. A crash while starting, or a second one within a minute, gives
+  up instead: Orfeo goes back to Studio and Settings › Audio says why
+  (`onNativeGiveUp`, `fellBack`). On macOS the process starts from the *Plugin*
+  helper (`allowLoadingUnsignedLibraries`), whose signature may load the ad-hoc
+  signed add-on and FluidSynth. Main only introduces the renderer and the host through a
   `MessageChannelMain`; commands and ~30 Hz status flow over that port. One
   connection is live at a time (`electron/hostConnection.ts`): a reload or a new
   window posts a new `init`, and the *replacement* is what ends the old page's
   engine and its running offline renders — a port's `close` event may arrive
   after the newer port is wired, and cleaning up there would tear down the new
   connection instead. Every port message goes through `ConnectionHolder.post`.
-- **Engine:** one audio thread owns WASAPI and FluidSynth (2.5.7 *glib* build —
-  the glib-free builds crash with ≥ 8 audio groups). It plays the song from a
+- **Engine:** one audio thread owns WASAPI and FluidSynth (2.6.4 — earlier
+  2.6 Windows builds crash with ≥ 8 audio groups). It plays the song from a
   flat time-sorted event list, splitting each period at event times, mixes the
   16 channels itself (song CC7 × fader ÷ the song's first CC7 — `src/audio/songVolume.ts`,
   shared with Samples, which plays the same CC7/CC11 moves; pan is CC10 to
@@ -292,6 +296,13 @@ channel set to the wrong instrument for the rest of the session.
   (`armStart`), so the first note is exactly one beat after the last click.
 - **Keyboard:** Windows MIDI ports are usually single-client, so the renderer
   keeps Web MIDI (all MIDI Keyboard settings apply) and forwards live keys.
+- **JACK (Linux):** Settings › Audio › Output (`nativeOutput`) starts the engine
+  with `jack`; `cpal_driver.rs` then plays into a running JACK server, or through
+  the system output when none answers or the server stops (`Status.onJack` tells
+  which). The server sets the block size, so there's no buffer step-up and
+  Shared ↔ Exclusive changes nothing: the stream, and connections made by hand,
+  stay. CPAL names the client `cpal_client_<pid>_out`. `ORFEO_AUDIO_HOST=jack` or
+  `alsa` forces a host, for testing.
 - **Switching away** awaits `stopNative()` — an exclusive stream must be
   released before a Web Audio engine can open the device.
 - **Tests:** `native/orfeo-audio` has `orfeo-selftest` (21 numeric checks on
@@ -395,6 +406,14 @@ indistinguishable stream on write. This restores the shape
 `findStavePairs()` (see "Hand-assignment engine" below) looks for, so an
 imported file's hands come from its staves exactly as a native MIDI export's
 would, instead of falling back to the generic per-track guess.
+
+`src/utils/importPlayback.ts` corrects what alphaTab gets wrong for playback of a MusicXML file: cue-size
+notes in a keyboard part are played, a bar longer than its time signature keeps its length, and loudness marks
+and hairpins apply from where they are written, on every staff of the part. Raise `MUSIC_VERSION` with any
+change here, so existing converted copies are offered an update.
+
+`src/audio/songLevel.ts` levels a song that is far too loud or too weak. It is applied only where sound is made
+(GM bytes, Studio, Native, exports), never to `_raw`, the notes or anything saved.
 
 ---
 
@@ -601,10 +620,11 @@ handed to the store goes through `prepareSong` (`utils/prepareSong.ts`) in
 
 ---
 
-## Tap Tempo — beat-grid corrections
+## Fix timing and Tap Tempo — beat-grid corrections
 
 Some files carry wrong tempo metadata while their notes are timed correctly.
-Tap Tempo replaces only the **beat layer** of the parsed file — `_beatTimes`,
+Fix timing (found by Orfeo) and Tap Tempo (tapped by the player) replace only
+the **beat layer** of the parsed file — `_beatTimes`,
 `_barTimes`/`_barStarts`, `_tempoMap`, `_timeSigMap` — from a chosen point
 onward. Every consumer (piano-roll bar lines, metronome, bar counter, BPM /
 time-signature readout, chord detector) already reads those fields, so none of
@@ -618,9 +638,14 @@ control's ratio) are never touched.
 | Repeat hint | `src/utils/repeatHint.ts` | From the tapped beat, finds music that repeats over a length the bars on screen can't fit and suggests bar lengths in the Tap result |
 | Copy bars | `src/utils/copyBars.ts` | Lines the notes of two versions up into a time map and carries the good file's beat layer across it (`TempoSegment.map`) |
 | Grid rewrite | `src/utils/tempoCorrection.ts` | `TempoSegment`s (start, anchor, period, beats per bar) → rewritten beat layer; a segment with `snap` passes the file's own bars / time signatures through and only rescales the tempo number (double-time files) |
-| Rebuild tempo | `src/components/FileInfoModal.tsx` | Plays the song from the start for tapping; the one tempo tapped then replaces any kept before |
+| Finder | `src/utils/fixTiming/finder.ts` (+ `beatSigns`, `speedSigns`, `weights`) | Beats, beats per bar and every 1 from the notes alone: onset curve → likely tempos → a tracker that follows each → bars. The weights were measured on songs with known beats; don't tune by ear |
+| How sure | `src/utils/fixTiming/sure.ts` | Listens four more times, slightly differently; stretches where the readings agree are sure, the rest are places to check |
+| Other choices | `src/utils/fixTiming/choices.ts` | *Count 1 of 4*: other beats, likeliest first, and the same beat in another metre last |
+| Found bars | `src/utils/fixTiming/bars.ts` | Beats put on their notes, moving the 1, tapping one place, and the result as a `TempoSegment` (`map`, `found`, `check` = places still open) |
+| Worker | `src/utils/fixTiming/finderClient.ts`, `fixTiming.worker.ts` | Off the main thread, in three steps (bars, places, choices); started early for a song with the amber dot |
+| Fix timing session | `src/utils/fixTimingSession.ts` | The panel's actions, in the same `tapSession` as Tap Tempo; `tapping` only while one marked place is tapped |
 | Session | `src/utils/tapTempoSession.ts`, `src/hooks/useTapTempo.ts` | Arm → tap (Space / MIDI note-on) → result → keep / adjust / cancel; taps stamped in *heard* time (output-latency compensated) |
-| UI | `src/components/Transport/TapTempoPad.tsx` | TAP pad, result panel, right-click list of kept tempos |
+| UI | `src/components/Transport/TapTempoPad.tsx`, `FixTimingPanel.tsx` | FIX button, Fix timing panel, Tap Tempo result, right-click list of what's kept |
 
 Corrections are stored in the app prefs (`tempoCorrections`), keyed by a hash
 of the file's bytes (`src/utils/songIdentity.ts`), so they follow a file
@@ -636,7 +661,9 @@ weighting. Per 20 s window they compare the share of the file's beats that
 land on a strong note against the best steady beat the notes suggest (inter-
 onset histogram candidates, phase + ±2% tempo search). A song is flagged only
 when the file's grid misses **and** a steady beat clearly fits through most of
-the song, which keeps free-time music out. Library songs are checked in the
+the song. A song whose notes fall anywhere between the file's beats, window after
+window, is flagged too (`playedFreely`, `free` in the result): it was recorded
+without the file's bars, so they mean nothing, and Fix timing can find real ones. Library songs are checked in the
 background (`src/utils/tempoTrustScan.ts`, `src/hooks/useTempoTrustScan.ts`)
 from a lean parse (`src/utils/tempoTrustAnalyze.ts`) sharing the parser's grid
 builder (`src/utils/beatGridBuild.ts`); results are cached by song key with a
@@ -865,12 +892,33 @@ places, looped one by one on the main piano roll), listening through
 - **MIDI to score** (`src/notation/score.ts`): note places are read in beats, so
   tempo changes don't matter; swing written straight, triplets, held notes as a
   second voice, and *As written* / *Simplified* quantising. Pure and tested.
+  Every half beat gets the coarsest grid its notes sit on (sixteenths, sixteenth
+  triplets, thirty-seconds, sixty-fourths), strictly, so grace notes and
+  hand-played notes don't turn into fast ones. Rolled chords start together
+  (`rollsTogether`), and a quick slide from the next key is a grace note. The
+  rules were measured against printed piano sonatas and pop, rock, jazz and film
+  scores.
+- **Page layout** (`src/notation/draw.ts`): every bar has the same width and every
+  line the same room for clef and key (`barWidth`, `lineHead`); one number of bars
+  per line for the whole song, fewer when they're full (`barNeed`, `barsFit`).
+  Staff and bar lines are drawn once, on whole screen pixels. The pedal line is
+  Orfeo's own (`pedalSpans`): VexFlow's refuses a press and release between two notes.
+- **Imported scores** (`src/notation/written.ts`): opening MusicXML, Guitar Pro
+  or Capella keeps the file's own notation (names, values, voices, clefs, keys,
+  grace notes, articulations, and slurs, dynamics and pedal for later)
+  in the converted MIDI as `ORFEO_SCORE:i/n:json` text marks, so every saved
+  version still has it. `matchWritten` compares it with the song's notes as they
+  are now, bar by bar and hand by hand (tempo and key may have changed): bars that
+  match are drawn as the file writes them, the rest by the rules above.
 - **Drawing** (`src/notation/draw.ts`, VexFlow): one system per line, both
   hands braced. `fitPage` gives each line only the room its own notes need and
   scales the page to fit. A chord's finger numbers stand in one row above (right
   hand) or below (left hand) the notes.
 - **Fingering** (`src/utils/fingering.ts`): the player's numbers are saved in
-  the song as `ORFEO_FINGERS` without making a new version. **Suggested
+  the song as `ORFEO_FINGERS` without making a new version. An imported score's
+  own numbers become the notes' numbers the same way (`writtenFingers`, keyboard
+  parts, not Guitar Pro); a copy converted before that gets them beside the file
+  when its original is opened (`attachFingers`), its bytes unchanged. **Suggested
   fingering** (`practice/suggestFingering.ts`, off by default) is a
   shortest-path search over every possible finger per note, weighted by the
   ergonomic rules of Parncutt et al. (1997); suggestions are never saved and
@@ -965,20 +1013,20 @@ frame. Scope (which tracks spawn effects) and colour are user settings.
 ## Auto-update
 
 `electron-updater`, wired in `electron/main.ts`. `updateMode` is decided once:
-`'auto'` for the installed Windows build, `'store'` for the Microsoft Store
-version, and `'manual'` for portable, macOS, Linux and dev.
+`'auto'` for the installed Windows build and the Linux AppImage, `.deb` and
+`.rpm`, `'store'` for the Microsoft Store version, and `'manual'` for portable,
+macOS and dev.
 
 In `'manual'` mode nothing is downloaded in-process: one look at GitHub at launch
 (`update:new-version`, `src/utils/newRelease.ts`) lights a dot on the update
 button, which opens the download page.
 
 <details>
-<summary><b>Why Windows only</b></summary>
+<summary><b>Why not macOS</b></summary>
 
 On macOS, `electron-updater` can only replace an app signed with an Apple
-Developer ID, which the ad-hoc signed Mac builds aren't. On Linux it could only
-update the AppImage, not the `.deb` or `.rpm`, and those builds are still
-experimental. Full detail in
+Developer ID, which the ad-hoc signed Mac builds aren't. Linux (AppImage, `.deb`,
+`.rpm`) reads `latest-linux.yml`. Full detail in
 [CONTRIBUTING.md → Releases and auto-update](CONTRIBUTING.md#releases-and-auto-update).
 
 </details>

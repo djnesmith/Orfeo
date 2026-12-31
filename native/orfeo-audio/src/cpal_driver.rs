@@ -14,7 +14,8 @@
 //! Low latency (`OutputMode::Exclusive` in the shared API — no exclusive access
 //! is taken here) asks for small blocks: 128 frames, then 256 and 512 when the
 //! card can't keep up, as the WASAPI driver steps up its period. Normal
-//! (`Shared`) asks for 1024.
+//! (`Shared`) asks for 1024. Under JACK (Linux, `EngineConfig::jack`) the
+//! server sets the block size and both modes play the same stream.
 
 use crate::engine::{Command, LiveMsg, OutputMode, Stats};
 use crate::renderer::Renderer;
@@ -32,15 +33,34 @@ const NORMAL_FRAMES: u32 = 1024;
 /// The renderer's buffers; a callback asking for more is rendered in pieces
 const MAX_BLOCK: usize = 4096;
 
-/// The system's sound host. Testing aid: ORFEO_AUDIO_HOST=alsa forces ALSA on
-/// Linux (the app never sets it).
-fn pick_host() -> cpal::Host {
+/// The sound host to play through. `jack` (Linux): a running JACK server, our
+/// ports connected to system:playback_*; the system's own host when no server
+/// answers. ORFEO_AUDIO_HOST overrides the choice, for testing: `alsa` forces
+/// ALSA, `jack` forces JACK, with no way back to the system output
+fn pick_host(jack: bool) -> cpal::Host {
     #[cfg(target_os = "linux")]
-    if std::env::var("ORFEO_AUDIO_HOST").as_deref() == Ok("alsa") {
-        if let Ok(h) = cpal::host_from_id(cpal::HostId::Alsa) { return h }
+    match std::env::var("ORFEO_AUDIO_HOST").as_deref() {
+        Ok("alsa") => if let Ok(h) = cpal::host_from_id(cpal::HostId::Alsa) { return h },
+        Ok("jack") => if let Ok(h) = cpal::host_from_id(cpal::HostId::Jack) { return h },
+        // without a server the JACK host opens all the same, but has no device
+        _ => if jack {
+            if let Some(h) = cpal::host_from_id(cpal::HostId::Jack).ok().filter(|h| h.default_output_device().is_some()) { return h }
+        },
     }
+    #[cfg(not(target_os = "linux"))]
+    let _ = jack;
     cpal::default_host()
 }
+
+/// JACK's block size is the server's (every client runs with it), so neither a
+/// step-up nor the output mode can change it: both would only rebuild the
+/// stream. That rebuild makes a new JACK client, which loses connections made
+/// by hand, and after late callbacks it aborted the process ("FATAL: exception
+/// not rethrown", orfeo-selftest section 11)
+#[cfg(target_os = "linux")]
+fn is_jack(host: &cpal::Host) -> bool { host.id() == cpal::HostId::Jack }
+#[cfg(not(target_os = "linux"))]
+fn is_jack(_: &cpal::Host) -> bool { false }
 
 /// What the callback and the error callback tell the supervisor
 #[derive(Default)]
@@ -69,7 +89,24 @@ struct Opened {
     config: StreamConfig,
     format: SampleFormat,
     mode: OutputMode,
+    on_jack: bool,
     fallback_reason: Option<String>,
+}
+
+/// The part of the output delay CPAL doesn't count (macOS; elsewhere it's all in)
+fn uncounted_latency_sec() -> f64 {
+    #[cfg(target_os = "macos")]
+    return crate::macos_output::stream_latency_sec();
+    #[cfg(not(target_os = "macos"))]
+    0.0
+}
+
+/// Whether the output now runs at another sample rate than the one it was opened
+/// with. Only macOS: there CoreAudio converts silently and nobody tells us;
+/// elsewhere the stream itself reports it, and asking could disturb the device.
+fn rate_changed(host: &cpal::Host, opened: &Opened) -> bool {
+    cfg!(target_os = "macos")
+        && host.default_output_device().and_then(|d| d.default_output_config().ok()).is_some_and(|c| c.sample_rate() != opened.config.sample_rate)
 }
 
 fn mode_code(m: OutputMode) -> u32 { if m == OutputMode::Exclusive { 0 } else { 1 } }
@@ -88,14 +125,13 @@ fn open(host: &cpal::Host, mode: OutputMode, step: usize) -> Result<Opened, Stri
         SupportedBufferSize::Unknown => want,
     };
     let config = StreamConfig { channels: supported.channels(), sample_rate: supported.sample_rate(), buffer_size: BufferSize::Fixed(frames) };
-    Ok(Opened { device, id, name, config, format: supported.sample_format(), mode, fallback_reason: None })
+    Ok(Opened { device, id, name, config, format: supported.sample_format(), mode, on_jack: is_jack(host), fallback_reason: None })
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn audio_thread(fluid_dir: PathBuf, soundfonts: Vec<PathBuf>, mode: OutputMode, cmds: rtrb::Consumer<Command>,
+pub(crate) fn audio_thread(fluid_dir: PathBuf, soundfonts: Vec<PathBuf>, mode: OutputMode, jack: bool, cmds: rtrb::Consumer<Command>,
     live: Receiver<LiveMsg>, stats: Arc<Stats>, ready: Sender<Result<(), String>>, reopen: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
-    let host = pick_host();
-    let host_name = host.id().name();
+    let mut host = pick_host(jack);
     let sig = Arc::new(Signals::default());
     sig.want_mode.store(mode_code(mode), Relaxed);
     let mut step = 0usize;
@@ -104,6 +140,7 @@ pub(crate) fn audio_thread(fluid_dir: PathBuf, soundfonts: Vec<PathBuf>, mode: O
     let r = match Renderer::new(fluid_dir, soundfonts, opened.config.sample_rate, stats.clone()) { Ok(r) => r, Err(e) => { let _ = ready.send(Err(e)); return } };
     let musician = Arc::new(Mutex::new(Musician { r, cmds, live }));
     *stats.device_name.lock().unwrap() = opened.name.clone();
+    stats.on_jack.store(opened.on_jack, Relaxed);
     let _ = ready.send(Ok(()));
 
     'device: loop {
@@ -120,10 +157,10 @@ pub(crate) fn audio_thread(fluid_dir: PathBuf, soundfonts: Vec<PathBuf>, mode: O
                 opened.mode = OutputMode::Shared;
                 match build_stream(&opened, musician.clone(), sig.clone(), stats.clone()) {
                     Ok(s) => s,
-                    Err(e) => { retry_later(&host, &stop, &musician, &stats, &mut opened, &sig, step, e); continue 'device }
+                    Err(e) => { retry_later(&mut host, jack, &stop, &musician, &stats, &mut opened, &sig, step, e); continue 'device }
                 }
             }
-            Err(e) => { retry_later(&host, &stop, &musician, &stats, &mut opened, &sig, step, e); continue 'device }
+            Err(e) => { retry_later(&mut host, jack, &stop, &musician, &stats, &mut opened, &sig, step, e); continue 'device }
         };
         // a step-up asked for by the previous stream's last blocks is already
         // answered by this one
@@ -132,6 +169,7 @@ pub(crate) fn audio_thread(fluid_dir: PathBuf, soundfonts: Vec<PathBuf>, mode: O
 
         let frames = match opened.config.buffer_size { BufferSize::Fixed(f) => f, BufferSize::Default => stream.buffer_size().unwrap_or(0) };
         stats.mode.store(if opened.mode == OutputMode::Exclusive { 0 } else { 1 }, Relaxed);
+        stats.on_jack.store(opened.on_jack, Relaxed);
         stats.rate.store(rate, Relaxed);
         stats.period_frames.store(frames, Relaxed);
         stats.buffer_frames.store(frames, Relaxed);
@@ -140,7 +178,7 @@ pub(crate) fn audio_thread(fluid_dir: PathBuf, soundfonts: Vec<PathBuf>, mode: O
         stats.measured_rate.store(0, Relaxed);
         *stats.device_name.lock().unwrap() = opened.name.clone();
         *stats.fallback_reason.lock().unwrap() = opened.fallback_reason.clone();
-        *stats.format.lock().unwrap() = format!("{rate} Hz · {} · {host_name}", opened.format);
+        *stats.format.lock().unwrap() = format!("{rate} Hz · {} · {}", opened.format, host.id().name());
         *stats.error.lock().unwrap() = None;
 
         // ── Supervise: shutdown, mode changes, device changes, step-ups ──
@@ -150,13 +188,14 @@ pub(crate) fn audio_thread(fluid_dir: PathBuf, soundfonts: Vec<PathBuf>, mode: O
             if stop.load(Relaxed) || sig.shutdown.load(Relaxed) { break 'device }
             if reopen.swap(false, Relaxed) || sig.rebuild.swap(false, Relaxed) { break }
             if sig.step_up.swap(false, Relaxed) {
-                if opened.mode == OutputMode::Exclusive && step + 1 < LOW_LATENCY_STEPS.len() { step += 1; break }
+                if opened.mode == OutputMode::Exclusive && step + 1 < LOW_LATENCY_STEPS.len() && !opened.on_jack { step += 1; break }
             }
             // the user picked another default output (headphones plugged in…): follow it
             if last_check.elapsed() >= Duration::from_secs(1) {
                 last_check = Instant::now();
                 let now_id = host.default_output_device().and_then(|d| d.id().ok());
                 if now_id.is_some() && now_id != opened.id { break }
+                if rate_changed(&host, &opened) { break }
             }
         }
 
@@ -164,28 +203,32 @@ pub(crate) fn audio_thread(fluid_dir: PathBuf, soundfonts: Vec<PathBuf>, mode: O
         drop(stream);
         stats.mode.store(255, Relaxed);
         musician.lock().unwrap().r.all_sounds_off();
-        wait_for_device(&host, &stop, &musician, &stats, &mut opened, &sig, step);
+        wait_for_device(&mut host, jack, &stop, &musician, &stats, &mut opened, &sig, step);
         if stop.load(Relaxed) { break 'device }
     }
 }
 
 /// The stream couldn't be built: say why, give the device a moment, try again
 #[allow(clippy::too_many_arguments)]
-fn retry_later(host: &cpal::Host, stop: &AtomicBool, musician: &Mutex<Musician>, stats: &Stats, opened: &mut Opened, sig: &Signals, step: usize, why: String) {
+fn retry_later(host: &mut cpal::Host, jack: bool, stop: &AtomicBool, musician: &Mutex<Musician>, stats: &Stats, opened: &mut Opened, sig: &Signals, step: usize, why: String) {
     *stats.error.lock().unwrap() = Some(why);
     stats.mode.store(255, Relaxed);
     std::thread::sleep(Duration::from_millis(500));
-    wait_for_device(host, stop, musician, stats, opened, sig, step);
+    wait_for_device(host, jack, stop, musician, stats, opened, sig, step);
 }
 
 /// Opens the default output again (retrying while there is none), rebuilding
-/// the synth for a new sample rate and restoring the song state
-fn wait_for_device(host: &cpal::Host, stop: &AtomicBool, musician: &Mutex<Musician>, stats: &Stats, opened: &mut Opened, sig: &Signals, step: usize) {
+/// the synth for a new sample rate and restoring the song state. The JACK host
+/// only knows the server it met when it was made, so it is made anew each time:
+/// a restarted server is found again, one that's gone leaves the system output
+#[allow(clippy::too_many_arguments)]
+fn wait_for_device(host: &mut cpal::Host, jack: bool, stop: &AtomicBool, musician: &Mutex<Musician>, stats: &Stats, opened: &mut Opened, sig: &Signals, step: usize) {
     let old_rate = opened.config.sample_rate;
     loop {
         // closing Orfeo must never wait for a device that isn't coming back
         if stop.load(Relaxed) || sig.shutdown.load(Relaxed) { return }
         if matches!(musician.lock().unwrap().cmds.peek(), Ok(Command::Shutdown)) { sig.shutdown.store(true, Relaxed); return }
+        if is_jack(host) { *host = pick_host(jack) }
         match open(host, mode_of(sig.want_mode.load(Relaxed)), step) {
             Ok(o) => {
                 let mut m = musician.lock().unwrap();
@@ -220,7 +263,9 @@ fn build<T: SizedSample + FromSample<f32> + Send + 'static>(o: &Opened, musician
     let channels = o.config.channels as usize;
     let rate = o.config.sample_rate as f64;
     let current_mode = o.mode;
+    let on_jack = o.on_jack;
     let low_latency = current_mode == OutputMode::Exclusive;
+    let after_device = uncounted_latency_sec();
     let started = Instant::now();
     let mut last_wake: Option<Instant> = None;
     // underruns or late blocks in the last two seconds → a bigger block size
@@ -236,7 +281,7 @@ fn build<T: SizedSample + FromSample<f32> + Send + 'static>(o: &Opened, musician
         // how far ahead of the speaker this block is: the live-key statistics and the delay check
         let ts = info.timestamp();
         let ahead = ts.playback.checked_duration_since(ts.callback).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-        stats_cb.reported_latency_bits.store((ahead * 1000.0).to_bits(), Relaxed);
+        stats_cb.reported_latency_bits.store(((ahead + after_device) * 1000.0).to_bits(), Relaxed);
         let padding = ahead * rate;
 
         if let Some(prev) = last_wake {
@@ -257,7 +302,9 @@ fn build<T: SizedSample + FromSample<f32> + Send + 'static>(o: &Opened, musician
                 // Asking again for Low latency after a fallback to normal retries it
                 Command::SetOutputMode(mode) => {
                     sig_cb.want_mode.store(mode_code(mode), Relaxed);
-                    if mode != current_mode { sig_cb.rebuild.store(true, Relaxed) }
+                    // under JACK both modes are the same stream: only note the choice
+                    if on_jack { stats_cb.mode.store(mode_code(mode) as u8, Relaxed) }
+                    else if mode != current_mode { sig_cb.rebuild.store(true, Relaxed) }
                 }
                 Command::DebugStall(ms) => std::thread::sleep(Duration::from_millis(ms)),
                 Command::Shutdown => { sig_cb.shutdown.store(true, Relaxed); break }

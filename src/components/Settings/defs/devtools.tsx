@@ -1,11 +1,11 @@
-import { Hand, Combine, KeyboardMusic, Music2, TriangleAlert, ListOrdered, MicVocal, MousePointerClick, Heart, Ruler, Lightbulb, Languages, Keyboard, UserRound, Ear, History, Music, FolderSync, Scissors, Share2 } from 'lucide-react'
-import { PracticeKeysPanel, PianistPanel, ListenTestPanel, PracticeHistoryPanel, ScoreTestPanel, HandReadingPanel, ArrangerPanel, LessonArrangerPanel } from './practice'
+import { Palette, Hand, Combine, KeyboardMusic, Music2, TriangleAlert, ListOrdered, MicVocal, MousePointerClick, Heart, Ruler, Lightbulb, Languages, Keyboard, UserRound, Ear, History, Music, FolderSync, Scissors, Share2, TabletSmartphone, Scaling, Timer, Megaphone } from 'lucide-react'
+import { PracticeKeysPanel, PianistPanel, ListenTestPanel, PracticeHistoryPanel, ScoreTestPanel, HandReadingPanel, ArrangerPanel, LessonArrangerPanel, TabletTestPanel } from './practice'
 import type { SettingDef } from '../types'
 import { SimulatorPanel, KeyRangeTestPanel, KeyLightsTestPanel } from './midi'
-import { ExplorersHearPreview, UnsavedWarningPreview } from './playback'
+import { ExplorersHearPreview, UnsavedWarningPreview, FixTimingTestPanel } from './playback'
 import { QueueTestPanel, LyricsTestPanel, OpenWithTestPanel, MovedSongsTestPanel } from './library'
 import { TranslationsTestPanel } from './language'
-import { SupportNotePreview } from './appearance'
+import { SupportNotePreview, WhatsNewTestPanel, ThemePreviewPanel, WindowFitPanel } from './appearance'
 import { ResetLibraryPanel, FreshWindowPanel, RESET_DEV_ICONS } from './reset'
 import { ChoppedNotesPanel } from './pianoRoll'
 import { ShareHandsPanel } from './community'
@@ -25,7 +25,9 @@ export const DEVTOOLS_DEFS: SettingDef[] = [
   { id: 'devHands', icon: Hand, kind: 'choice', Control: HandReadingPanel },
   { id: 'devShareHands', icon: Share2, kind: 'choice', Control: ShareHandsPanel },
   { id: 'devArranger', icon: Combine, kind: 'choice', Control: ArrangerPanel },
+  { id: 'devTablet', icon: TabletSmartphone, kind: 'choice', Control: TabletTestPanel },
   { id: 'devLessonArranger', icon: Combine, kind: 'choice', Control: LessonArrangerPanel },
+  { id: 'devFixTiming', icon: Timer, kind: 'choice', Control: FixTimingTestPanel },
   { id: 'devExplorers', icon: Music2, kind: 'choice', Control: ExplorersHearPreview },
   { id: 'devClosingWarning', icon: TriangleAlert, kind: 'choice', Control: UnsavedWarningPreview },
   { id: 'devQueue', icon: ListOrdered, kind: 'choice', Control: QueueTestPanel },
@@ -35,6 +37,9 @@ export const DEVTOOLS_DEFS: SettingDef[] = [
   { id: 'devOpenWith', icon: MousePointerClick, kind: 'choice', Control: OpenWithTestPanel },
   { id: 'devTranslations', icon: Languages, kind: 'choice', Control: TranslationsTestPanel },
   { id: 'devSupportNote', icon: Heart, kind: 'choice', Control: SupportNotePreview },
+  { id: 'devWhatsNew', icon: Megaphone, kind: 'choice', Control: WhatsNewTestPanel },
+  { id: 'devTheme', icon: Palette, kind: 'choice', Control: ThemePreviewPanel },
+  { id: 'devWindowFit', icon: Scaling, kind: 'choice', Control: WindowFitPanel },
   { id: 'devFreshWindow', icon: RESET_DEV_ICONS.fresh, kind: 'choice', Control: FreshWindowPanel },
   { id: 'devReset', icon: RESET_DEV_ICONS.library, kind: 'choice', Control: ResetLibraryPanel },
 ]
