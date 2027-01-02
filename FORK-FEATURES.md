@@ -2,7 +2,7 @@
 
 Read this before merging upstream. Every item must still work after the merge.
 
-Branch: `main`. Base: `upstream/main` (Squarebow/Orfeo), forked at `6e7dd5e` (tag `v1.6.0`). Last synced with upstream `0fc36e2` (v2.1.0).
+Branch: `main`. Base: `upstream/main` (Squarebow/Orfeo), forked at `6e7dd5e` (tag `v1.6.0`). Last synced with upstream `4b0e1fb` (v2.1.0 plus a README change).
 
 As of v1.7.0 upstream builds macOS itself: `npm run dist:mac` makes an ad-hoc signed dmg and zip for Apple Silicon and Intel. As of v2.1.0 its native audio engine also runs on macOS (experimental, chosen in Settings › Audio), and `dist:mac` builds it first (`npm run native:build`). That needs CMake and Rust from `rustup`, because it compiles for both Apple Silicon and Intel; Homebrew's `rust` has only the Apple Silicon target, so `dist:mac` stops there. Without `rustup`, run a copy of `scripts/build-native-unix.mjs` cut down to Apple Silicon (point `root` at the repo, drop the `rustup target add` line, the `x86_64-apple-darwin` target and `buildFluid('x86_64')`), then `npm run build` and `npx electron-builder --mac dir --arm64 --publish never -c.mac.identity=- -c.directories.output=release/orfeo.noindex`. This gives only `mac-arm64/Orfeo.app`. Without `native/` files in the package Orfeo still works and uses its built-in JavaScript synth.
 
